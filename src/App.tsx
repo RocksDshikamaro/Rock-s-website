@@ -132,7 +132,7 @@ function MainLayout() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-[#172033]">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#F8FAFC] text-[#172033]">
       {/* Top Announcement Bar with Bangladesh Hotline & Language Toggle */}
       <AnnouncementBar />
 
@@ -140,7 +140,7 @@ function MainLayout() {
       <Header />
 
       {/* Customer Facing Routes */}
-      <div className="flex-1">
+      <div className="flex-1 w-full max-w-full overflow-x-hidden">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/shop" element={<ShopPage />} />

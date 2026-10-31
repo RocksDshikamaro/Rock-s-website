@@ -25,7 +25,7 @@ export const PageContainer: React.FC<PageContainerProps> = ({
   };
 
   return (
-    <main className={`mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 ${maxW[maxWidth]} ${className}`}>
+    <main className={`w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 overflow-x-hidden ${maxW[maxWidth]} ${className}`}>
       {children}
     </main>
   );

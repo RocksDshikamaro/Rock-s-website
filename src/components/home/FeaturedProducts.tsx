@@ -70,7 +70,7 @@ export const FeaturedProducts: React.FC = () => {
           </div>
 
           {/* Interactive filter pills */}
-          <div className="flex items-center gap-1.5 p-1 rounded-[14px] bg-[#F1F5F9] self-start md:self-end">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-[14px] bg-[#F1F5F9] self-start md:self-end max-w-full">
             {tabs.map((tab) => {
               const isActive = activeTab === tab.key;
               return (

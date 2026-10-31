@@ -33,7 +33,7 @@ export const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="bg-[#172033] text-white pt-16 pb-12 border-t border-white/10 select-none">
+    <footer className="w-full max-w-full overflow-hidden bg-[#172033] text-white pt-16 pb-12 border-t border-white/10 select-none">
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8">
         {/* Brand Trust Badges */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pb-12 mb-12 border-b border-white/10">
@@ -294,7 +294,7 @@ export const Footer: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-center justify-center md:justify-end gap-x-3 gap-y-1.5 text-center md:text-right">
             <Link to="/admin" className="text-[#FF8A32] hover:text-[#FFA35D] font-bold transition-colors">
               mr.showrav
             </Link>

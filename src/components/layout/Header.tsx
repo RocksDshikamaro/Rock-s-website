@@ -27,14 +27,14 @@ export const Header: React.FC = () => {
 
   return (
     <>
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] transition-shadow">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-18 sm:h-20 gap-4">
+      <header className="sticky top-0 z-40 w-full max-w-full overflow-hidden bg-white/95 backdrop-blur-md border-b border-[#E2E8F0] transition-shadow">
+        <div className="max-w-[1280px] mx-auto px-3 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-16 sm:h-20 gap-2 sm:gap-4 min-w-0">
             {/* Mobile menu trigger */}
-            <div className="flex items-center lg:hidden">
+            <div className="flex items-center lg:hidden shrink-0">
               <button
                 onClick={() => setIsMobileMenuOpen(true)}
-                className="p-2 -ml-2 rounded-xl text-[#172033] hover:bg-[#F1F5F9] focus:outline-none"
+                className="p-2 -ml-1 rounded-xl text-[#172033] hover:bg-[#F1F5F9] focus:outline-none"
                 aria-label="Open mobile navigation"
               >
                 <Menu className="w-6 h-6" />
@@ -42,11 +42,11 @@ export const Header: React.FC = () => {
             </div>
 
             {/* Brand Logo */}
-            <div className="flex items-center">
-              <Link to="/" className="group flex items-center gap-2 focus:outline-none">
+            <div className="flex items-center min-w-0">
+              <Link to="/" className="group flex items-center gap-2 focus:outline-none min-w-0">
                 <BrandLogo
-                  imageClassName="h-10 sm:h-12 w-auto"
-                  textClassName="text-xl sm:text-2xl font-black"
+                  imageClassName="h-9 sm:h-12 w-auto"
+                  textClassName="text-lg sm:text-2xl font-black"
                   subtext="STREETWEAR BD"
                 />
               </Link>
@@ -81,11 +81,11 @@ export const Header: React.FC = () => {
             </nav>
 
             {/* Actions: Search, Wishlist, Account, Cart */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center gap-1 sm:gap-3 shrink-0">
               {/* Quick Search */}
               <button
                 onClick={() => setIsSearchOpen(true)}
-                className="p-2.5 rounded-full text-[#172033] hover:bg-[#F1F5F9] hover:text-[#FF8A32] transition-colors focus:outline-none"
+                className="p-2 sm:p-2.5 rounded-full text-[#172033] hover:bg-[#F1F5F9] hover:text-[#FF8A32] transition-colors focus:outline-none"
                 aria-label="Search products"
               >
                 <Search className="w-5 h-5" />
@@ -94,7 +94,7 @@ export const Header: React.FC = () => {
               {/* Wishlist */}
               <Link
                 to="/wishlist"
-                className="p-2.5 rounded-full text-[#172033] hover:bg-[#F1F5F9] hover:text-[#FF8A32] transition-colors relative focus:outline-none"
+                className="p-2 sm:p-2.5 rounded-full text-[#172033] hover:bg-[#F1F5F9] hover:text-[#FF8A32] transition-colors relative focus:outline-none"
                 aria-label="View wishlist"
               >
                 <Heart className="w-5 h-5" />
@@ -117,12 +117,12 @@ export const Header: React.FC = () => {
               {/* Cart Bag */}
               <button
                 onClick={() => setIsCartOpen(true)}
-                className="flex items-center gap-2 bg-[#FF8A32] hover:bg-[#F47720] active:bg-[#E96512] text-white px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-[14px] font-bold text-sm transition-all shadow-sm focus:outline-none"
+                className="flex items-center gap-1.5 sm:gap-2 bg-[#FF8A32] hover:bg-[#F47720] active:bg-[#E96512] text-white px-3 sm:px-4 py-2 sm:py-2.5 rounded-[14px] font-bold text-sm transition-all shadow-sm focus:outline-none"
                 aria-label={`Open shopping cart (${cartCount} items)`}
               >
-                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
+                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                 <span className="hidden sm:inline">{t('nav.cart')}</span>
-                <span className="w-5 h-5 rounded-full bg-white text-[#FF8A32] text-xs font-black flex items-center justify-center">
+                <span className="w-5 h-5 rounded-full bg-white text-[#FF8A32] text-xs font-black flex items-center justify-center shrink-0">
                   {cartCount}
                 </span>
               </button>

@@ -52,12 +52,12 @@ export const CategoryPage: React.FC = () => {
   return (
     <PageContainer>
       {/* Breadcrumbs */}
-      <nav className="flex items-center gap-2 text-xs font-semibold text-[#94A3B8] mb-6">
+      <nav className="flex flex-wrap items-center gap-2 text-xs font-semibold text-[#94A3B8] mb-6">
         <Link to="/" className="hover:text-[#FF8A32]">Home</Link>
-        <ChevronRight className="w-3.5 h-3.5" />
+        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
         <Link to="/shop" className="hover:text-[#FF8A32]">Shop</Link>
-        <ChevronRight className="w-3.5 h-3.5" />
-        <span className="text-[#172033]">
+        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+        <span className="text-[#172033] break-words">
           {language === 'bn' && category?.nameBn ? category.nameBn : category?.name || slug}
         </span>
       </nav>

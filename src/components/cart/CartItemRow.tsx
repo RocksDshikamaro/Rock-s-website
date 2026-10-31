@@ -37,7 +37,7 @@ export const CartItemRow: React.FC<CartItemRowProps> = ({ item, onCloseDrawer })
       </Link>
 
       {/* Info & Quantity */}
-      <div className="flex-1 flex flex-col justify-between text-left">
+      <div className="flex-1 min-w-0 flex flex-col justify-between text-left">
         <div>
           <div className="flex items-start justify-between gap-2">
             <Link

@@ -1,0 +1,6 @@
+{
+  "name": "ROCKS SHOP — Streetwear Bangladesh",
+  "description": "ROCKS SHOP is a premium streetwear and urban fashion brand in Bangladesh featuring oversized t-shirts, drop shoulder fits, graphic anime tees, hoodies, baggy pants, and limited edition drops.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

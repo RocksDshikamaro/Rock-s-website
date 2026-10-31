@@ -1,0 +1,104 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Streetwear fashion product item synced from Express server",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "nameBn": { "type": "string" },
+        "slug": { "type": "string" },
+        "sku": { "type": "string" },
+        "categoryId": { "type": "string" },
+        "categoryName": { "type": "string" },
+        "basePrice": { "type": "number" },
+        "compareAtPrice": { "type": "number" },
+        "advanceAmount": { "type": "number" },
+        "shortDescription": { "type": "string" },
+        "description": { "type": "string" },
+        "images": { "type": "array" },
+        "totalStock": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "draft", "archived"] },
+        "featured": { "type": "boolean" },
+        "bestseller": { "type": "boolean" },
+        "newArrival": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "name", "slug", "basePrice", "categoryId", "totalStock", "status"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Product category synced from Express server",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "nameBn": { "type": "string" },
+        "slug": { "type": "string" },
+        "description": { "type": "string" },
+        "image": { "type": "string" },
+        "displayOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "name", "slug", "active"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Promotional discount coupon managed on Express server",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "code": { "type": "string" },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed"] },
+        "discountValue": { "type": "number" },
+        "minimumOrderAmount": { "type": "number" },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "code", "discountType", "discountValue", "active"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order managed on Express server",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "shippingAddress": { "type": "string" },
+        "district": { "type": "string" },
+        "cityOrArea": { "type": "string" },
+        "totalAmount": { "type": "number" },
+        "advanceAmount": { "type": "number" },
+        "dueAmount": { "type": "number" },
+        "paymentMethod": { "type": "string" },
+        "paymentStatus": { "type": "string" },
+        "orderStatus": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["orderNumber", "customerName", "customerPhone", "totalAmount"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": "Product",
+      "description": "Publicly readable streetwear catalog products synced by server"
+    },
+    "/categories/{categoryId}": {
+      "schema": "Category",
+      "description": "Publicly readable categories synced by server"
+    },
+    "/coupons/{couponId}": {
+      "schema": "Coupon",
+      "description": "Server-only promotional coupons"
+    },
+    "/orders/{orderId}": {
+      "schema": "Order",
+      "description": "Server-only customer orders collection"
+    }
+  }
+}

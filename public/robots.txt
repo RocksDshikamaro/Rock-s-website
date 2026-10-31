@@ -1,0 +1,21 @@
+# ROCKS SHOP Bangladesh - Robots.txt
+User-agent: *
+Allow: /
+Allow: /shop
+Allow: /category/
+Allow: /product/
+Allow: /about
+Allow: /faq
+Allow: /size-guide
+Allow: /shipping-policy
+Allow: /return-policy
+Allow: /privacy
+Allow: /terms
+
+# Disallow private admin routes and APIs
+Disallow: /admin/
+Disallow: /api/
+Disallow: /checkout
+Disallow: /account
+
+Sitemap: https://rocksshop.com/sitemap.xml

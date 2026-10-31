@@ -1,0 +1,37 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default catch-all: block all direct client access
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check doc (read-only)
+    match /test/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Products collection: public read only; all writes/deletes go through Express server (Firebase Admin SDK)
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Categories collection: public read only; all writes/deletes go through Express server
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // Coupons collection: no public access; all validation & CRUD go through Express server
+    match /coupons/{couponId} {
+      allow read, write: if false;
+    }
+
+    // Orders collection: no public read/write; all orders go through Express server
+    match /orders/{orderId} {
+      allow read, write: if false;
+    }
+  }
+}

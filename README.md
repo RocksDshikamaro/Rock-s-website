@@ -30,10 +30,8 @@ A production-grade, full-stack streetwear e-commerce platform and administrative
   - Encrypted passwords using `bcryptjs` (salt rounds: 10).
   - Signed JSON Web Tokens (JWT) with 24-hour expiration.
   - Role-Based Access Control (`super_admin`, `admin`, `product_manager`, `order_manager`, `viewer`).
-- **Pre-Seeded Administrative Credentials**:
-  - **Super Admin**: `admin@rocksshop.com` / `RocksAdmin2026!` (Full system access)
-  - **Product Manager**: `products@rocksshop.com` / `RocksAdmin2026!` (Catalog & Inventory)
-  - **Order Manager**: `orders@rocksshop.com` / `RocksAdmin2026!` (Fulfillment & Tracking)
+- **Environment-Bootstrapped Administrative Credentials**:
+  - Initialized on server startup from `ADMIN_EMAIL` and `ADMIN_PASSWORD` environment variables (hashed with `bcryptjs` and persisted in Firestore).
 - **Financial Controls**:
   - COD Cash Handover Collection (`/api/payments/admin/:id/collect-cod`).
   - Staff Refund Processing (`/api/payments/admin/:id/refund`) with mandatory reason and immutable audit log.

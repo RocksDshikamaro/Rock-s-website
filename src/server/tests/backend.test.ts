@@ -10,31 +10,55 @@ import { db } from '../db/database';
 import { DbProduct, DbOrder } from '../db/types';
 
 describe('ROCKS SHOP Backend & Database Engine Tests', () => {
-  test('1. Database seeds successfully with required collections', () => {
+  test('1. Database seeds successfully and initializes admin from ADMIN_EMAIL and ADMIN_PASSWORD', async () => {
+    process.env.ADMIN_EMAIL = 'test-env-admin@rocksshop.com';
+    process.env.ADMIN_PASSWORD = 'EnvConfiguredAdminPass_99!';
+    await db.hydrateFromFirestore();
+
     const { products, total } = db.getProducts();
     const categories = db.getCategories();
-    const admin = db.findAdminByEmail('admin@rocksshop.com');
+    const admin = db.findAdminByEmail('test-env-admin@rocksshop.com');
     const coupons = db.getCoupons();
     const settings = db.getSettings();
 
     assert.ok(total >= 4, 'Products collection should have seeded items');
     assert.ok(products.length >= 4, 'Products list should have seeded items');
     assert.ok(categories.length >= 4, 'Categories collection should have seeded items');
-    assert.ok(admin, 'Super admin user admin@rocksshop.com must exist');
+    assert.ok(admin, 'Super admin user from ADMIN_EMAIL must exist');
     assert.ok(coupons.length >= 1, 'Seed coupon ROCKS10 should exist');
     assert.ok(settings.storeName === "ROCK'S" || settings.storeName === 'ROCKS SHOP');
   });
 
-  test('2. Admin password hashing with bcrypt works securely', () => {
-    const superAdmin = db.findAdminByEmail('admin@rocksshop.com');
+  test('2. Admin password hashing with bcrypt works securely and handles missing env vars gracefully in production', async () => {
+    const superAdmin = db.findAdminByEmail('test-env-admin@rocksshop.com');
     assert.ok(superAdmin, 'Super admin user exists');
 
-    // Verify bcrypt hash matches default seed password
-    const matches = bcrypt.compareSync('RocksAdmin2026!', superAdmin.passwordHash);
-    assert.equal(matches, true, 'Default admin password must match hashed secret');
+    // Verify bcrypt hash matches configured ADMIN_PASSWORD
+    const matches = bcrypt.compareSync('EnvConfiguredAdminPass_99!', superAdmin.passwordHash);
+    assert.equal(matches, true, 'Admin password must match hashed ADMIN_PASSWORD secret');
 
     const invalid = bcrypt.compareSync('WrongPassword', superAdmin.passwordHash);
     assert.equal(invalid, false, 'Invalid passwords must be strictly rejected');
+
+    // Clean up test admin from memory
+    (db as any).data.adminUsers = (db as any).data.adminUsers.filter(
+      (u: any) => u.email !== 'test-env-admin@rocksshop.com'
+    );
+
+    // Verify production startup without ADMIN_EMAIL / ADMIN_PASSWORD does not crash
+    const prevNodeEnv = process.env.NODE_ENV;
+    const prevEmail = process.env.ADMIN_EMAIL;
+    const prevPass = process.env.ADMIN_PASSWORD;
+    try {
+      process.env.NODE_ENV = 'production';
+      delete process.env.ADMIN_EMAIL;
+      delete process.env.ADMIN_PASSWORD;
+      await assert.doesNotReject(() => db.hydrateFromFirestore());
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+      process.env.ADMIN_EMAIL = prevEmail;
+      process.env.ADMIN_PASSWORD = prevPass;
+    }
   });
 
   test('3. Product creation, retrieval, and deletion', () => {

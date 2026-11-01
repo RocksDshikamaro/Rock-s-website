@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import bcrypt from 'bcryptjs';
 import {
   AdminUser,
   DbCategory,
@@ -17,39 +16,10 @@ import {
 export function getInitialSeedData() {
   const now = new Date().toISOString();
 
-  // Securely hashed password for initial admin accounts
-  // Password: "RocksAdmin2026!"
-  const initialPasswordHash = bcrypt.hashSync('RocksAdmin2026!', 10);
-
-  const adminUsers: AdminUser[] = [
-    {
-      id: 'admin-01',
-      email: 'admin@rocksshop.com',
-      passwordHash: initialPasswordHash,
-      name: 'ROCKS Store Owner',
-      role: 'super_admin',
-      active: true,
-      createdAt: now,
-    },
-    {
-      id: 'admin-02',
-      email: 'products@rocksshop.com',
-      passwordHash: initialPasswordHash,
-      name: 'Dhaka Merchandiser',
-      role: 'product_manager',
-      active: true,
-      createdAt: now,
-    },
-    {
-      id: 'admin-03',
-      email: 'orders@rocksshop.com',
-      passwordHash: initialPasswordHash,
-      name: 'Fulfillment Lead',
-      role: 'order_manager',
-      active: true,
-      createdAt: now,
-    },
-  ];
+  // Admin accounts are never hardcoded in seed data.
+  // They are initialized on startup from ADMIN_EMAIL and ADMIN_PASSWORD environment variables
+  // and persisted in Firestore.
+  const adminUsers: AdminUser[] = [];
 
   const categories: DbCategory[] = [
     {

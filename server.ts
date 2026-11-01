@@ -28,8 +28,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
-  // Load products, categories, coupons, and orders from Firestore FIRST before serving requests
-  await db.hydrateFromFirestore();
+  // Load products, categories, coupons, orders, admins, and settings from Firestore FIRST before serving requests
+  try {
+    await db.hydrateFromFirestore();
+  } catch (err) {
+    console.error('[ROCKS SHOP] Non-fatal error during Firestore startup hydration:', err);
+  }
 
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;

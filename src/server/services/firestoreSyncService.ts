@@ -8,7 +8,17 @@ import { initializeApp, getApps, getApp, cert, App } from 'firebase-admin/app';
 import { getFirestore, Firestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import firebaseConfig from '../../../firebase-applet-config.json';
-import { DbCategory, DbCoupon, DbMediaItem, DbOrder, DbProduct } from '../db/types';
+import {
+  AdminUser,
+  DbAuditLog,
+  DbCategory,
+  DbCoupon,
+  DbCustomer,
+  DbMediaItem,
+  DbOrder,
+  DbProduct,
+  DbStoreSettings,
+} from '../db/types';
 
 let adminDb: Firestore | null = null;
 let syncAvailable = true;
@@ -237,7 +247,8 @@ export class FirestoreSyncService {
   }
 
   /**
-   * Loads products, categories, coupons, and orders from Firestore on server startup.
+   * Loads products, categories, coupons, orders, media, adminUsers, storeSettings,
+   * customers, and auditLogs from Firestore on server startup.
    * Returns `connected: true` if Firestore Admin successfully queried the collections.
    */
   static async loadAllFromFirestore(): Promise<{
@@ -247,19 +258,48 @@ export class FirestoreSyncService {
     coupons: DbCoupon[];
     orders: DbOrder[];
     media: DbMediaItem[];
+    adminUsers: AdminUser[];
+    storeSettings: DbStoreSettings | null;
+    customers: DbCustomer[];
+    auditLogs: DbAuditLog[];
   }> {
     const db = getAdminFirestore();
     if (!db) {
-      return { connected: false, products: [], categories: [], coupons: [], orders: [], media: [] };
+      return {
+        connected: false,
+        products: [],
+        categories: [],
+        coupons: [],
+        orders: [],
+        media: [],
+        adminUsers: [],
+        storeSettings: null,
+        customers: [],
+        auditLogs: [],
+      };
     }
 
     try {
-      const [productsSnap, categoriesSnap, couponsSnap, ordersSnap, mediaSnap] = await Promise.all([
+      const [
+        productsSnap,
+        categoriesSnap,
+        couponsSnap,
+        ordersSnap,
+        mediaSnap,
+        adminUsersSnap,
+        settingsDocSnap,
+        customersSnap,
+        auditLogsSnap,
+      ] = await Promise.all([
         db.collection('products').get(),
         db.collection('categories').get(),
         db.collection('coupons').get(),
         db.collection('orders').get(),
         db.collection('media').get(),
+        db.collection('adminUsers').get(),
+        db.collection('settings').doc('store_settings').get(),
+        db.collection('customers').get(),
+        db.collection('auditLogs').get(),
       ]);
 
       const products: DbProduct[] = productsSnap.docs.map((doc) => {
@@ -302,6 +342,34 @@ export class FirestoreSyncService {
         };
       });
 
+      const adminUsers: AdminUser[] = adminUsersSnap.docs.map((doc) => {
+        const data = doc.data() as AdminUser;
+        return {
+          ...data,
+          id: data.id || doc.id,
+        };
+      });
+
+      const storeSettings: DbStoreSettings | null = settingsDocSnap.exists
+        ? (settingsDocSnap.data() as DbStoreSettings)
+        : null;
+
+      const customers: DbCustomer[] = customersSnap.docs.map((doc) => {
+        const data = doc.data() as DbCustomer;
+        return {
+          ...data,
+          id: data.id || doc.id,
+        };
+      });
+
+      const auditLogs: DbAuditLog[] = auditLogsSnap.docs.map((doc) => {
+        const data = doc.data() as DbAuditLog;
+        return {
+          ...data,
+          id: data.id || doc.id,
+        };
+      });
+
       return {
         connected: true,
         products,
@@ -309,10 +377,137 @@ export class FirestoreSyncService {
         coupons,
         orders,
         media,
+        adminUsers,
+        storeSettings,
+        customers,
+        auditLogs,
       };
     } catch (err) {
       handleSyncError(err);
-      return { connected: false, products: [], categories: [], coupons: [], orders: [], media: [] };
+      return {
+        connected: false,
+        products: [],
+        categories: [],
+        coupons: [],
+        orders: [],
+        media: [],
+        adminUsers: [],
+        storeSettings: null,
+        customers: [],
+        auditLogs: [],
+      };
+    }
+  }
+
+  static async syncAdminUser(admin: AdminUser): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db) return;
+    try {
+      const payload = sanitizeForFirestore({
+        id: admin.id,
+        email: String(admin.email).trim().toLowerCase(),
+        passwordHash: String(admin.passwordHash),
+        name: String(admin.name || "ROCK'S Store Owner"),
+        role: admin.role || 'super_admin',
+        active: admin.active !== false,
+        createdAt: admin.createdAt || new Date().toISOString(),
+        updatedAt: admin.updatedAt || new Date().toISOString(),
+        lastLoginAt: admin.lastLoginAt || undefined,
+      });
+      await db.collection('adminUsers').doc(admin.id).set(payload, { merge: true });
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async deleteAdminUser(adminId: string): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db) return;
+    try {
+      await db.collection('adminUsers').doc(adminId).delete();
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async syncStoreSettings(settings: DbStoreSettings): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db) return;
+    try {
+      const payload = sanitizeForFirestore({
+        ...settings,
+        updatedAt: settings.updatedAt || new Date().toISOString(),
+      });
+      await db.collection('settings').doc('store_settings').set(payload, { merge: true });
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async syncCustomer(customer: DbCustomer): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db) return;
+    try {
+      const payload = sanitizeForFirestore({ ...customer });
+      await db.collection('customers').doc(customer.id).set(payload, { merge: true });
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async syncAllCustomers(customers: DbCustomer[]): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db || customers.length === 0) return;
+    try {
+      const batch = db.batch();
+      for (const customer of customers.slice(0, 450)) {
+        const ref = db.collection('customers').doc(customer.id);
+        batch.set(ref, sanitizeForFirestore({ ...customer }), { merge: true });
+      }
+      await batch.commit();
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async syncAuditLog(entry: DbAuditLog): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db) return;
+    try {
+      const payload = sanitizeForFirestore({ ...entry });
+      await db.collection('auditLogs').doc(entry.id).set(payload, { merge: true });
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async syncAllAuditLogs(logs: DbAuditLog[]): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db || logs.length === 0) return;
+    try {
+      const batch = db.batch();
+      for (const log of logs.slice(0, 450)) {
+        const ref = db.collection('auditLogs').doc(log.id);
+        batch.set(ref, sanitizeForFirestore({ ...log }), { merge: true });
+      }
+      await batch.commit();
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async syncAllMedia(items: DbMediaItem[]): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db || items.length === 0) return;
+    try {
+      const batch = db.batch();
+      for (const item of items.slice(0, 450)) {
+        const ref = db.collection('media').doc(item.id);
+        batch.set(ref, sanitizeForFirestore({ ...item }), { merge: true });
+      }
+      await batch.commit();
+    } catch (err) {
+      handleSyncError(err);
     }
   }
 

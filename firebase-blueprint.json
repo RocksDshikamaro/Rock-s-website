@@ -81,6 +81,83 @@
         "createdAt": { "type": "string" }
       },
       "required": ["orderNumber", "customerName", "customerPhone", "totalAmount"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Administrator account with bcrypt-hashed password managed by Express server",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "email": { "type": "string" },
+        "passwordHash": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "lastLoginAt": { "type": "string" }
+      },
+      "required": ["id", "email", "passwordHash", "name", "role", "active"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Global site settings persisted in Firestore",
+      "type": "object",
+      "properties": {
+        "storeName": { "type": "string" },
+        "storeTagline": { "type": "string" },
+        "hotline": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "deliveryChargeInsideDhaka": { "type": "number" },
+        "deliveryChargeOutsideDhaka": { "type": "number" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["storeName", "hotline"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Customer profile and order summary record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "displayName": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "totalOrders": { "type": "number" },
+        "totalSpent": { "type": "number" },
+        "accountStatus": { "type": "string" }
+      },
+      "required": ["id", "displayName", "phone"]
+    },
+    "MediaItem": {
+      "title": "MediaItem",
+      "description": "Uploaded product image metadata pointing to Firebase Storage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "filename": { "type": "string" },
+        "url": { "type": "string" },
+        "mimeType": { "type": "string" },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "filename", "url"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative action log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "actorId": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "actorId", "action", "timestamp"]
     }
   },
   "firestore": {
@@ -99,6 +176,26 @@
     "/orders/{orderId}": {
       "schema": "Order",
       "description": "Server-only customer orders collection"
+    },
+    "/adminUsers/{adminId}": {
+      "schema": "AdminUser",
+      "description": "Server-only administrator accounts with bcrypt password hashes"
+    },
+    "/settings/{docId}": {
+      "schema": "StoreSettings",
+      "description": "Server-only store configuration settings"
+    },
+    "/customers/{customerId}": {
+      "schema": "Customer",
+      "description": "Server-only customer records"
+    },
+    "/media/{mediaId}": {
+      "schema": "MediaItem",
+      "description": "Server-only media library records"
+    },
+    "/auditLogs/{logId}": {
+      "schema": "AuditLog",
+      "description": "Server-only administrative audit logs"
     }
   }
 }

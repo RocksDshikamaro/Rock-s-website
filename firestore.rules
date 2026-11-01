@@ -33,5 +33,30 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow read, write: if false;
     }
+
+    // Admin Users collection: strictly server-only via Firebase Admin SDK
+    match /adminUsers/{adminId} {
+      allow read, write: if false;
+    }
+
+    // Store Settings collection: strictly server-only via Firebase Admin SDK
+    match /settings/{docId} {
+      allow read, write: if false;
+    }
+
+    // Customers collection: strictly server-only via Firebase Admin SDK
+    match /customers/{customerId} {
+      allow read, write: if false;
+    }
+
+    // Media collection: strictly server-only via Firebase Admin SDK
+    match /media/{mediaId} {
+      allow read, write: if false;
+    }
+
+    // Audit Logs collection: strictly server-only via Firebase Admin SDK
+    match /auditLogs/{logId} {
+      allow read, write: if false;
+    }
   }
 }

@@ -164,7 +164,7 @@ authRouter.put('/change-password', requireAdminAuth, async (req: AuthenticatedRe
 
     // Hash new password with bcrypt salt rounds = 10
     const newHash = await bcrypt.hash(newPassword, 10);
-    const updated = db.updateAdminPassword(adminId, newHash);
+    const updated = await db.updateAdminPassword(adminId, newHash);
 
     if (!updated) {
       return res.status(500).json({ success: false, error: 'Failed to update password in database.' });

@@ -30,7 +30,7 @@ describe('ROCKS SHOP — Admin Password Change, Google Sheets Order Sync & HTML 
     const newRawPassword = 'RocksSecret2026!NewPass';
     const newHash = await bcrypt.hash(newRawPassword, 10);
 
-    const updated = db.updateAdminPassword(testAdminId, newHash);
+    const updated = await db.updateAdminPassword(testAdminId, newHash);
     assert.equal(updated, true);
 
     const reloaded = db.findAdminById(testAdminId);

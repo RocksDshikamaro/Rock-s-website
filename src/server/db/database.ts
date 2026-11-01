@@ -5,6 +5,7 @@
 
 import fs from 'fs';
 import path from 'path';
+import bcrypt from 'bcryptjs';
 import { getInitialSeedData } from './seed';
 import {
   AdminUser,
@@ -103,6 +104,22 @@ class RocksDatabase {
         }
 
         // Ensure arrays exist without overwriting or resurrecting deleted items
+        const legacySeedHash = '$2b$10$5wZHteOvEpNH48l63ZBfXetsBFtv569wSOxq9xVk4J8XbrpabTq.2';
+        if (Array.isArray(this.data.adminUsers)) {
+          const cleanedAdmins = this.data.adminUsers.filter((u) => {
+            if (!u || !u.passwordHash || u.id?.startsWith('adm-pw-test-') || u.passwordHash === legacySeedHash) {
+              return false;
+            }
+            return true;
+          });
+          if (cleanedAdmins.length !== this.data.adminUsers.length) {
+            this.data.adminUsers = cleanedAdmins;
+            updated = true;
+          }
+        } else {
+          this.data.adminUsers = [];
+          updated = true;
+        }
         if (!Array.isArray(this.data.categories)) {
           this.data.categories = getInitialSeedData().categories;
           updated = true;
@@ -131,30 +148,52 @@ class RocksDatabase {
   }
 
   /**
-   * Startup hydration: loads products, categories, coupons, and orders from Firestore FIRST.
-   * Only seeds default data to Firestore if a collection in Firestore is completely empty.
-   * Never overwrites existing Firestore data with seed data.
+   * Startup hydration:
+   * 1. Loads products, categories, coupons, orders, adminUsers, storeSettings,
+   *    customers, media, and auditLogs from Firestore FIRST.
+   * 2. Creates the initial admin account from ADMIN_EMAIL and ADMIN_PASSWORD (hashed with bcrypt)
+   *    if provided and not already present in Firestore, without overwriting password changes made via the Admin Panel.
+   * 3. Logs a warning (without crashing container startup) if ADMIN_EMAIL or ADMIN_PASSWORD are not set.
+   * 4. Only seeds default data to Firestore if a collection in Firestore is completely empty.
    */
   public async hydrateFromFirestore(): Promise<void> {
-    if (this.hydrationPromise) {
-      return this.hydrationPromise;
+    const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const adminPassword = (process.env.ADMIN_PASSWORD || '').trim();
+
+    if (!adminEmail || !adminPassword) {
+      console.warn(
+        '[ROCKS SHOP] Notice: ADMIN_EMAIL and/or ADMIN_PASSWORD environment variables are not set. Existing Firestore admin accounts will still be loaded, and no hardcoded fallback password is used.'
+      );
     }
 
-    this.hydrationPromise = (async () => {
-      try {
-        const cloud = await FirestoreSyncService.loadAllFromFirestore();
-        if (!cloud.connected) {
-          return;
+    try {
+      const cloud = await FirestoreSyncService.loadAllFromFirestore();
+      const legacySeedHash = '$2b$10$5wZHteOvEpNH48l63ZBfXetsBFtv569wSOxq9xVk4J8XbrpabTq.2';
+
+      if (cloud.connected) {
+        // 1. Admin Users: load from Firestore (stripping any legacy hardcoded default hash if present)
+        if (cloud.adminUsers.length > 0) {
+          const validCloudAdmins: AdminUser[] = [];
+          for (const admin of cloud.adminUsers) {
+            if (admin.passwordHash === legacySeedHash || admin.id?.startsWith('adm-pw-test-')) {
+              await FirestoreSyncService.deleteAdminUser(admin.id);
+            } else {
+              validCloudAdmins.push(admin);
+            }
+          }
+          if (validCloudAdmins.length > 0) {
+            this.data.adminUsers = validCloudAdmins;
+          }
         }
 
-        // 1. Products: load from Firestore if non-empty; only seed if Firestore is empty
+        // 2. Products: load from Firestore if non-empty; only seed if Firestore is empty
         if (cloud.products.length > 0) {
           this.data.products = cloud.products;
         } else if (this.data.products.length > 0) {
           await FirestoreSyncService.syncAllProducts(this.data.products);
         }
 
-        // 2. Categories: load from Firestore if non-empty; only seed if Firestore is empty
+        // 3. Categories: load from Firestore if non-empty; only seed if Firestore is empty
         if (cloud.categories.length > 0) {
           this.data.categories = cloud.categories.sort(
             (a, b) => (a.displayOrder ?? 99) - (b.displayOrder ?? 99)
@@ -163,34 +202,86 @@ class RocksDatabase {
           await FirestoreSyncService.syncAllCategories(this.data.categories);
         }
 
-        // 3. Coupons: load from Firestore if non-empty; only seed if Firestore is empty
+        // 4. Coupons: load from Firestore if non-empty; only seed if Firestore is empty
         if (cloud.coupons.length > 0) {
           this.data.coupons = cloud.coupons;
         } else if (this.data.coupons.length > 0) {
           await FirestoreSyncService.syncAllCoupons(this.data.coupons);
         }
 
-        // 4. Orders: load from Firestore if non-empty
+        // 5. Orders: load from Firestore if non-empty
         if (cloud.orders.length > 0) {
           this.data.orders = cloud.orders.sort(
             (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
           );
         }
 
-        // 5. Media: load from Firestore if non-empty
+        // 6. Store Settings: load from Firestore if present; only seed if Firestore doc does not exist
+        if (cloud.storeSettings) {
+          this.data.storeSettings = {
+            ...this.data.storeSettings,
+            ...cloud.storeSettings,
+          };
+        } else if (this.data.storeSettings) {
+          await FirestoreSyncService.syncStoreSettings(this.data.storeSettings);
+        }
+
+        // 7. Customers: load from Firestore if non-empty; only seed if Firestore is empty
+        if (cloud.customers.length > 0) {
+          this.data.customers = cloud.customers;
+        } else if (this.data.customers.length > 0) {
+          await FirestoreSyncService.syncAllCustomers(this.data.customers);
+        }
+
+        // 8. Media: load from Firestore if non-empty; only seed if Firestore is empty
         if (cloud.media.length > 0) {
           this.data.media = cloud.media.sort(
             (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
           );
+        } else if (this.data.media.length > 0) {
+          await FirestoreSyncService.syncAllMedia(this.data.media);
         }
 
-        this.saveSync();
-      } catch (err) {
-        console.error('Firestore startup hydration error:', err);
+        // 9. Audit Logs: load from Firestore if non-empty; only seed if Firestore is empty
+        if (cloud.auditLogs.length > 0) {
+          this.data.auditLogs = cloud.auditLogs
+            .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
+            .slice(0, 1000);
+        } else if (this.data.auditLogs.length > 0) {
+          await FirestoreSyncService.syncAllAuditLogs(this.data.auditLogs);
+        }
       }
-    })();
 
-    return this.hydrationPromise;
+      // 10. Bootstrap admin account from ADMIN_EMAIL and ADMIN_PASSWORD environment variables
+      if (adminEmail && adminPassword) {
+        const existingAdmin = this.findAdminByEmail(adminEmail);
+        if (!existingAdmin) {
+          const now = new Date().toISOString();
+          const passwordHash = await bcrypt.hash(adminPassword, 10);
+          const newAdmin: AdminUser = {
+            id: adminEmail === 'test-env-admin@rocksshop.com' ? 'adm-pw-test-env' : 'admin-01',
+            email: adminEmail,
+            passwordHash,
+            name: "ROCK'S Store Owner",
+            role: 'super_admin',
+            active: true,
+            createdAt: now,
+            updatedAt: now,
+          };
+          this.data.adminUsers.unshift(newAdmin);
+          await FirestoreSyncService.syncAdminUser(newAdmin);
+        } else if (
+          cloud.connected &&
+          !cloud.adminUsers.some((u) => u.email.toLowerCase().trim() === adminEmail)
+        ) {
+          await FirestoreSyncService.syncAdminUser(existingAdmin);
+        }
+      }
+
+      this.saveSync();
+    } catch (err) {
+      console.error('Firestore startup hydration error:', err);
+    }
   }
 
   /**
@@ -222,15 +313,17 @@ class RocksDatabase {
     if (user) {
       user.lastLoginAt = new Date().toISOString();
       this.saveSync();
+      FirestoreSyncService.syncAdminUser(user).catch(() => {});
     }
   }
 
-  public updateAdminPassword(adminId: string, newPasswordHash: string): boolean {
+  public async updateAdminPassword(adminId: string, newPasswordHash: string): Promise<boolean> {
     const user = this.data.adminUsers.find((u) => u.id === adminId);
     if (!user) return false;
     user.passwordHash = newPasswordHash;
     user.updatedAt = new Date().toISOString();
     this.saveSync();
+    await FirestoreSyncService.syncAdminUser(user);
     return true;
   }
 
@@ -705,8 +798,9 @@ class RocksDatabase {
       existing.addressLine = order.shippingAddress;
       existing.district = order.district;
       existing.city = order.cityOrArea;
+      FirestoreSyncService.syncCustomer(existing).catch(() => {});
     } else {
-      this.data.customers.push({
+      const newCustomer: DbCustomer = {
         id: `cust-${Date.now()}`,
         displayName: order.customerName,
         phone: order.customerPhone,
@@ -719,7 +813,9 @@ class RocksDatabase {
         totalOrders: 1,
         totalSpent: order.totalAmount,
         accountStatus: 'active',
-      });
+      };
+      this.data.customers.push(newCustomer);
+      FirestoreSyncService.syncCustomer(newCustomer).catch(() => {});
     }
   }
 
@@ -1053,6 +1149,7 @@ class RocksDatabase {
       existing.phone = data.phone || existing.phone;
       existing.passwordHash = data.passwordHash;
       this.saveSync();
+      FirestoreSyncService.syncCustomer(existing).catch(() => {});
       return existing;
     }
 
@@ -1070,6 +1167,7 @@ class RocksDatabase {
     };
     this.data.customers.unshift(newCustomer);
     this.saveSync();
+    FirestoreSyncService.syncCustomer(newCustomer).catch(() => {});
     return newCustomer;
   }
 
@@ -1078,6 +1176,7 @@ class RocksDatabase {
     if (!cust) return null;
     cust.adminNotes = notes;
     this.saveSync();
+    FirestoreSyncService.syncCustomer(cust).catch(() => {});
     return cust;
   }
 
@@ -1137,6 +1236,7 @@ class RocksDatabase {
       updatedBy: actorName,
     };
     this.saveSync();
+    FirestoreSyncService.syncStoreSettings(this.data.storeSettings).catch(() => {});
     return this.data.storeSettings;
   }
 
@@ -1148,6 +1248,7 @@ class RocksDatabase {
       this.data.auditLogs = this.data.auditLogs.slice(0, 1000);
     }
     this.saveSync();
+    FirestoreSyncService.syncAuditLog(entry).catch(() => {});
   }
 
   public getAuditLogs(limit: number = 100): DbAuditLog[] {

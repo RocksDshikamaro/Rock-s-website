@@ -4,6 +4,12 @@
  */
 
 import { Category, Collection, Product, SizeGuideSpec } from '../types';
+import {
+  normalizeColorImagesMap,
+  normalizeExistingImageUrl,
+  productHasBase64Images,
+  resolveMostCommonHexForColor,
+} from '../utils/colorUtils';
 
 /**
  * ROCKS SHOP Development Data Fixture
@@ -818,6 +824,7 @@ export function deriveStorefrontProductOptions(p: any): {
   variants: any[];
   colors: { name: string; nameBn?: string; hex: string }[];
   sizes: any[];
+  needsManualHexColors?: string[];
 } {
   const rawVariants = Array.isArray(p?.variants) ? p.variants : [];
   const activeVariants = rawVariants.filter(
@@ -834,17 +841,30 @@ export function deriveStorefrontProductOptions(p: any): {
     ? p.colors
     : [];
 
+  const needsManualHexSet = new Set<string>();
+
   const existingColors: { name: string; nameBn?: string; hex: string }[] = existingColorsRaw
     .filter((c: any) => c !== null && c !== undefined)
-    .map((c: any) =>
-      typeof c === 'string'
-        ? { name: c.trim() || 'Standard', hex: '#111827' }
-        : {
-            name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Standard',
-            ...(typeof c?.nameBn === 'string' && c.nameBn.trim() ? { nameBn: c.nameBn.trim() } : {}),
-            hex: typeof c?.hex === 'string' && c.hex.trim() ? c.hex.trim() : '#111827',
-          }
-    );
+    .map((c: any) => {
+      const name =
+        typeof c === 'string'
+          ? c.trim() || 'Standard'
+          : typeof c?.name === 'string' && c.name.trim()
+          ? c.name.trim()
+          : 'Standard';
+      const rawHex = typeof c === 'object' && typeof c?.hex === 'string' ? c.hex.trim() : undefined;
+      const resolved = resolveMostCommonHexForColor(name, [rawHex], rawHex);
+      if (resolved.needsManualHex) {
+        needsManualHexSet.add(name);
+      }
+      return {
+        name,
+        ...(typeof c === 'object' && typeof c?.nameBn === 'string' && c.nameBn.trim()
+          ? { nameBn: c.nameBn.trim() }
+          : {}),
+        hex: resolved.hex,
+      };
+    });
 
   const existingSizesRaw = Array.isArray(p?.availableSizes) && p.availableSizes.length > 0
     ? p.availableSizes
@@ -867,39 +887,64 @@ export function deriveStorefrontProductOptions(p: any): {
       }
     }
 
+    // Group variants by lowercase color name to resolve the most common valid hex
+    const colorHexesByKey = new Map<string, (string | undefined)[]>();
+    for (const v of sourceVariants) {
+      const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
+      const key = colName.toLowerCase();
+      const rawHex = typeof v.colorHex === 'string' && v.colorHex.trim() ? v.colorHex.trim() : undefined;
+      if (!colorHexesByKey.has(key)) {
+        colorHexesByKey.set(key, [rawHex]);
+      } else {
+        colorHexesByKey.get(key)!.push(rawHex);
+      }
+    }
+
     const seenColorKeys = new Set<string>();
     const derivedColors: { name: string; nameBn?: string; hex: string }[] = [];
+    const resolvedHexByKey = new Map<string, string>();
+    const manualHexColors: string[] = [];
+
     for (const v of sourceVariants) {
       const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
       const key = colName.toLowerCase();
       if (!seenColorKeys.has(key)) {
         seenColorKeys.add(key);
         const existingMatch = existingColors.find((ec) => ec.name.toLowerCase() === key);
-        const hex =
-          typeof v.colorHex === 'string' && v.colorHex.trim()
-            ? v.colorHex.trim()
-            : existingMatch?.hex || '#111827';
+        const resolved = resolveMostCommonHexForColor(
+          colName,
+          colorHexesByKey.get(key) || [v.colorHex],
+          existingMatch?.hex
+        );
+        resolvedHexByKey.set(key, resolved.hex);
+        if (resolved.needsManualHex) {
+          manualHexColors.push(colName);
+        }
         derivedColors.push({
           name: colName,
           ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
-          hex,
+          hex: resolved.hex,
         });
       }
     }
 
     return {
-      variants: sourceVariants.map((v: any, i: number) => ({
-        ...v,
-        id: v.id || v.variantId || `v-${p?.id || 'prod'}-${i}`,
-        variantId: v.variantId || v.id || `v-${p?.id || 'prod'}-${i}`,
-        size: typeof v.size === 'string' && v.size.trim() ? v.size.trim() : 'M',
-        color: typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard',
-        colorHex:
-          typeof v.colorHex === 'string' && v.colorHex.trim() ? v.colorHex.trim() : '#111827',
-        stock: typeof v.stock === 'number' && !isNaN(v.stock) ? Math.max(0, v.stock) : 0,
-      })),
+      variants: sourceVariants.map((v: any, i: number) => {
+        const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
+        const unifiedHex = resolvedHexByKey.get(colName.toLowerCase()) || '#111827';
+        return {
+          ...v,
+          id: v.id || v.variantId || `v-${p?.id || 'prod'}-${i}`,
+          variantId: v.variantId || v.id || `v-${p?.id || 'prod'}-${i}`,
+          size: typeof v.size === 'string' && v.size.trim() ? v.size.trim() : 'M',
+          color: colName,
+          colorHex: unifiedHex,
+          stock: typeof v.stock === 'number' && !isNaN(v.stock) ? Math.max(0, v.stock) : 0,
+        };
+      }),
       colors: derivedColors.length > 0 ? derivedColors : existingColors,
       sizes: derivedSizes.length > 0 ? derivedSizes : existingSizes,
+      ...(manualHexColors.length > 0 ? { needsManualHexColors: manualHexColors } : {}),
     };
   }
 
@@ -907,29 +952,54 @@ export function deriveStorefrontProductOptions(p: any): {
     variants: [],
     colors: existingColors,
     sizes: existingSizes,
+    ...(needsManualHexSet.size > 0
+      ? { needsManualHexColors: Array.from(needsManualHexSet) }
+      : {}),
   };
 }
 
 export function formatProduct(p: any, idx: number = 0): Product {
   const safeP = p && typeof p === 'object' ? p : {};
-  const { variants, colors, sizes } = deriveStorefrontProductOptions(safeP);
+  const { variants, colors, sizes, needsManualHexColors } = deriveStorefrontProductOptions(safeP);
 
+  const sanitizedRawImages = Array.isArray(safeP.images)
+    ? safeP.images
+        .map((img: any, i: number) => {
+          const rawUrl = typeof img === 'string' ? img : img?.url;
+          const cleanUrl = normalizeExistingImageUrl(rawUrl);
+          if (!cleanUrl) return null;
+          return typeof img === 'string'
+            ? { id: `img-${i}`, url: cleanUrl, alt: safeP.name || 'Product', isPrimary: i === 0 }
+            : { ...img, id: img.id || `img-${i}`, url: cleanUrl, alt: img.alt || safeP.name || 'Product' };
+        })
+        .filter(Boolean)
+    : [];
+
+  const cleanThumb = normalizeExistingImageUrl(safeP.thumbnail);
   const images =
-    Array.isArray(safeP.images) && safeP.images.length > 0
-      ? safeP.images.map((img: any, i: number) =>
-          typeof img === 'string'
-            ? { id: `img-${i}`, url: img, alt: safeP.name || 'Product' }
-            : img
-        )
+    sanitizedRawImages.length > 0
+      ? sanitizedRawImages
       : [
           {
             id: 'img-thumb',
             url:
-              safeP.thumbnail ||
+              cleanThumb ||
               'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800',
             alt: safeP.name || 'Product',
+            isPrimary: true,
           },
         ];
+
+  const colorImages = normalizeColorImagesMap(
+    safeP.colorImages,
+    safeP.images,
+    colors.map((c) => c.name),
+    true
+  );
+
+  const needsImageMigration = Boolean(
+    safeP.needsImageMigration || productHasBase64Images(safeP)
+  );
 
   return {
     id: safeP.id || safeP.slug || `prod-${idx}`,
@@ -985,8 +1055,11 @@ export function formatProduct(p: any, idx: number = 0): Product {
         : 0,
     sizes,
     colors,
+    ...(needsManualHexColors && needsManualHexColors.length > 0 ? { needsManualHexColors } : {}),
+    ...(needsImageMigration ? { needsImageMigration: true } : {}),
     variants,
     images,
+    colorImages,
     rating: safeP.rating || 4.9,
     reviewCount: safeP.reviewCount || 18,
     tags: Array.isArray(safeP.tags) ? safeP.tags : ['streetwear'],

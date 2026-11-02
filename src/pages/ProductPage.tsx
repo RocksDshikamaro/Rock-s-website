@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useStore } from '../context/StoreContext';
-import { ProductService } from '../services/productService';
+import { ProductService, deriveStorefrontProductOptions } from '../services/productService';
+import { getImagesForColor } from '../utils/colorUtils';
 import { Product } from '../types';
 import { PageContainer } from '../components/layout/PageContainer';
 import { ProductGallery } from '../components/product/ProductGallery';
@@ -14,7 +15,7 @@ import { ProductInfo } from '../components/product/ProductInfo';
 import { ProductCard } from '../components/product/ProductCard';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Skeleton } from '../components/ui/Skeleton';
-import { ChevronRight, ArrowLeft } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 
 export const ProductPage: React.FC = () => {
   const { slug } = useParams<{ slug: string }>();
@@ -22,6 +23,7 @@ export const ProductPage: React.FC = () => {
   const [product, setProduct] = useState<Product | null>(null);
   const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedColor, setSelectedColor] = useState<string>('');
 
   useEffect(() => {
     let isMounted = true;
@@ -33,6 +35,14 @@ export const ProductPage: React.FC = () => {
       if (isMounted) {
         setProduct(found);
         if (found) {
+          const { variants, colors } = deriveStorefrontProductOptions(found);
+          const firstInStockColor = colors.find((c) => {
+            if (variants.length === 0) return true;
+            return variants.some(
+              (v) => v.color.toLowerCase() === c.name.toLowerCase() && (Number(v.stock) || 0) > 0
+            );
+          });
+          setSelectedColor(firstInStockColor?.name || colors[0]?.name || '');
           const related = await ProductService.getRelatedProducts(found.id);
           setRelatedProducts(related);
         }
@@ -56,6 +66,11 @@ export const ProductPage: React.FC = () => {
       document.title = "ROCK'S — Premium Urban Streetwear Bangladesh";
     };
   }, [product]);
+
+  const activeGalleryImages = useMemo(() => {
+    if (!product) return [];
+    return getImagesForColor(product, selectedColor);
+  }, [product, selectedColor]);
 
   if (loading) {
     return (
@@ -121,13 +136,17 @@ export const ProductPage: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14 mb-16">
         <div className="lg:col-span-7">
           <ProductGallery
-            images={product.images}
+            images={activeGalleryImages}
             productName={language === 'bn' && product.nameBn ? product.nameBn : product.name}
           />
         </div>
 
         <div className="lg:col-span-5">
-          <ProductInfo product={product} />
+          <ProductInfo
+            product={product}
+            selectedColor={selectedColor}
+            onColorChange={setSelectedColor}
+          />
         </div>
       </div>
 

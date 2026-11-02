@@ -8,6 +8,7 @@ import { db, normalizeProduct } from '../db/database';
 import { DbProduct, DbProductVariant } from '../db/types';
 import { requireAdminAuth, requireRole, AuthenticatedRequest } from '../middleware/auth';
 import { AiProductService } from '../services/aiProductService';
+import { productHasBase64Images } from '../../utils/colorUtils';
 
 export const productRouter = Router();
 
@@ -148,6 +149,13 @@ productRouter.post(
       if (!data.categoryId) {
         return res.status(400).json({ success: false, error: 'Category is required.' });
       }
+      if (productHasBase64Images(data)) {
+        return res.status(400).json({
+          success: false,
+          error:
+            'Base64 (data:) images are not allowed in new saves. Please paste a short direct image URL instead.',
+        });
+      }
 
       const now = new Date().toISOString();
       const id = `prod-${Date.now()}`;
@@ -211,6 +219,7 @@ productRouter.post(
         costPrice: data.costPrice,
         currency: 'BDT',
         images: Array.isArray(data.images) ? data.images : [],
+        colorImages: data.colorImages && typeof data.colorImages === 'object' ? data.colorImages : {},
         thumbnail: data.thumbnail || (Array.isArray(data.images) ? data.images[0]?.url || '' : ''),
         availableSizes: Array.isArray(data.availableSizes)
           ? data.availableSizes
@@ -291,6 +300,13 @@ productRouter.put(
       const updates = req.body || {};
       if (updates.basePrice !== undefined && updates.basePrice < 0) {
         return res.status(400).json({ success: false, error: 'Price cannot be negative.' });
+      }
+      if (productHasBase64Images(updates)) {
+        return res.status(400).json({
+          success: false,
+          error:
+            'Base64 (data:) images are not allowed in new saves. Please replace any legacy base64 image with a short image URL before saving.',
+        });
       }
 
       const sanitizedUpdates = { ...updates };

@@ -9,6 +9,7 @@ import { DbOrder, OrderItemSnapshot } from '../db/types';
 import { requireAdminAuth, requireRole, AuthenticatedRequest } from '../middleware/auth';
 import { NotificationService } from '../services/notificationService';
 import { GoogleSheetsOrderSyncService } from '../services/googleSheetsOrderSyncService';
+import { getPrimaryImageForColor } from '../../utils/colorUtils';
 
 export const orderRouter = Router();
 
@@ -72,18 +73,21 @@ orderRouter.post('/validate', (req: Request, res: Response) => {
     const lineTotal = unitPrice * item.quantity;
     subtotal += lineTotal;
 
+    const resolvedColor = item.color || (variant && variant.color) || 'Standard';
+    const colorImageUrl = getPrimaryImageForColor(product, resolvedColor);
+
     validatedItems.push({
       productId: product.id,
       productName: product.name,
       productSlug: product.slug,
       sku: (variant && variant.sku) || product.sku,
       size: item.size || (variant && variant.size) || 'M',
-      color: item.color || (variant && variant.color) || 'Standard',
+      color: resolvedColor,
       colorHex: item.colorHex || (variant && variant.colorHex) || '#111827',
       unitPrice,
       quantity: item.quantity,
       totalPrice: lineTotal,
-      imageUrl: product.images[0]?.url || product.thumbnail,
+      imageUrl: colorImageUrl || item.imageUrl || product.images[0]?.url || product.thumbnail,
     });
   }
 
@@ -239,18 +243,21 @@ orderRouter.post('/', orderCreationRateLimiter, (req: Request, res: Response) =>
     const lineTotal = unitPrice * item.quantity;
     subtotal += lineTotal;
 
+    const resolvedColor = item.color || (variant && variant.color) || 'Standard';
+    const colorImageUrl = getPrimaryImageForColor(product, resolvedColor);
+
     itemSnapshots.push({
       productId: product.id,
       productName: product.name,
       productSlug: product.slug,
       sku: (variant && variant.sku) || product.sku,
       size: item.size || (variant && variant.size) || 'M',
-      color: item.color || (variant && variant.color) || 'Standard',
+      color: resolvedColor,
       colorHex: item.colorHex || (variant && variant.colorHex) || '#111827',
       unitPrice,
       quantity: item.quantity,
       totalPrice: lineTotal,
-      imageUrl: product.images[0]?.url || product.thumbnail,
+      imageUrl: colorImageUrl || item.imageUrl || product.images[0]?.url || product.thumbnail,
     });
   }
 

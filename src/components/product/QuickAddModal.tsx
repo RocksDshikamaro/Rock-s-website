@@ -12,6 +12,7 @@ import { Button } from '../ui/Button';
 import { PriceDisplay } from '../ui/PriceDisplay';
 import { ShoppingBag, Check, Zap } from 'lucide-react';
 import { getFallbackImage } from '../../utils/formatters';
+import { getPrimaryImageForColor } from '../../utils/colorUtils';
 
 export const QuickAddModal: React.FC = () => {
   const { quickAddProduct, setQuickAddProduct, addToCart, language, setSizeGuideCategory } = useStore();
@@ -130,6 +131,7 @@ export const QuickAddModal: React.FC = () => {
   };
 
   const primaryImage =
+    getPrimaryImageForColor(quickAddProduct, selectedColor) ||
     quickAddProduct.images.find((img) => img.isPrimary)?.url ||
     quickAddProduct.images[0]?.url;
 
@@ -213,7 +215,9 @@ export const QuickAddModal: React.FC = () => {
                     }`}
                   >
                     <span
-                      className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                      className={`w-4 h-4 rounded-full border border-black/20 shrink-0 transition-all ${
+                        isSelected ? 'ring-2 ring-offset-2 ring-[#FF8A32] scale-110' : ''
+                      }`}
                       style={{ backgroundColor: c.hex }}
                     />
                     <span className={isColorSoldOut ? 'line-through' : ''}>

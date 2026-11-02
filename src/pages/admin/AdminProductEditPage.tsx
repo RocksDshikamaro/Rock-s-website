@@ -27,7 +27,95 @@ import {
   CheckCircle2,
   RefreshCw,
   Layers,
+  Palette,
 } from 'lucide-react';
+import {
+  isBase64DataUrl,
+  isValidHexColor,
+  normalizeColorImagesMap,
+  normalizeHexColor,
+  productHasBase64Images,
+  resolveMostCommonHexForColor,
+  sanitizeShortImageUrl,
+  suggestColorHex,
+  UNKNOWN_COLOR_PLACEHOLDER_HEX,
+} from '../../utils/colorUtils';
+
+const MAX_UPLOAD_FILE_BYTES = 500 * 1024; // 500 KB limit
+
+/**
+ * Browser-side image resizer & compressor:
+ * Resizes image to max 1200px width/height and compresses as JPEG ~0.8 quality.
+ * Rejects files that still exceed 500 KB after compression.
+ */
+async function compressAndValidateImageFile(file: File): Promise<File> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = 1200;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        if (width >= height) {
+          height = Math.round((height * maxDim) / width);
+          width = maxDim;
+        } else {
+          width = Math.round((width * maxDim) / height);
+          height = maxDim;
+        }
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, width);
+      canvas.height = Math.max(1, height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        if (file.size > MAX_UPLOAD_FILE_BYTES) {
+          reject(new Error(`Image "${file.name}" exceeds 500 KB and canvas compression is unavailable.`));
+          return;
+        }
+        resolve(file);
+        return;
+      }
+
+      // Fill white background before drawing JPEG so transparent PNGs don't turn black
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error(`Failed to compress image "${file.name}".`));
+            return;
+          }
+          if (blob.size > MAX_UPLOAD_FILE_BYTES) {
+            reject(
+              new Error(
+                `Compressed image "${file.name}" is ${(blob.size / 1024).toFixed(1)} KB, which exceeds the 500 KB maximum limit. Please use a smaller image or paste a direct URL.`
+              )
+            );
+            return;
+          }
+          const baseName = file.name.replace(/\.[^/.]+$/, '') || 'product-image';
+          const compressedFile = new File([blob], `${baseName}.jpg`, {
+            type: 'image/jpeg',
+            lastModified: Date.now(),
+          });
+          resolve(compressedFile);
+        },
+        'image/jpeg',
+        0.8
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error(`Could not read image file "${file.name}".`));
+    };
+    img.src = objectUrl;
+  });
+}
 
 export const AdminProductEditPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -47,10 +135,11 @@ export const AdminProductEditPage: React.FC = () => {
       prevColors?: { name: string; nameBn?: string; hex: string }[],
       prevSizes?: string[]
     ) => {
-      const active = (Array.isArray(nextVariants) ? nextVariants : []).filter(
-        (v) => v && v.active !== false
-      );
-      const source = active.length > 0 ? active : Array.isArray(nextVariants) ? nextVariants : [];
+      const safeVariants = Array.isArray(nextVariants)
+        ? nextVariants.map((v) => ({ ...v }))
+        : [];
+      const active = safeVariants.filter((v) => v && v.active !== false);
+      const source = active.length > 0 ? active : safeVariants;
 
       if (source.length === 0) {
         return {
@@ -73,8 +162,23 @@ export const AdminProductEditPage: React.FC = () => {
         }
       }
 
+      // Group variants by color name to unify hex codes across all rows of the same color
+      const colorHexesMap = new Map<string, (string | undefined)[]>();
+      for (const v of safeVariants) {
+        const colName = (v.color || '').trim() || 'Standard';
+        const key = colName.toLowerCase();
+        const rawHex = (v.colorHex || '').trim() || undefined;
+        if (!colorHexesMap.has(key)) {
+          colorHexesMap.set(key, [rawHex]);
+        } else {
+          colorHexesMap.get(key)!.push(rawHex);
+        }
+      }
+
       const seenColors = new Set<string>();
       const derivedColors: { name: string; nameBn?: string; hex: string }[] = [];
+      const unifiedHexByKey = new Map<string, string>();
+
       for (const v of source) {
         const colName = (v.color || '').trim() || 'Standard';
         const key = colName.toLowerCase();
@@ -83,18 +187,32 @@ export const AdminProductEditPage: React.FC = () => {
           const existingMatch = Array.isArray(prevColors)
             ? prevColors.find((ec) => ec?.name?.toLowerCase() === key)
             : undefined;
+          const resolved = resolveMostCommonHexForColor(
+            colName,
+            colorHexesMap.get(key) || [v.colorHex],
+            existingMatch?.hex
+          );
+          unifiedHexByKey.set(key, resolved.hex);
           derivedColors.push({
             name: colName,
             ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
-            hex: (v.colorHex || '').trim() || existingMatch?.hex || '#111827',
+            hex: resolved.hex,
           });
         }
       }
 
+      // Ensure every variant row of a color has the unified hex
+      const synchronizedVariants = safeVariants.map((v) => {
+        const colName = (v.color || '').trim() || 'Standard';
+        const key = colName.toLowerCase();
+        const unified = unifiedHexByKey.get(key);
+        return unified ? { ...v, color: colName, colorHex: unified } : v;
+      });
+
       const totalStock = source.reduce((acc, v) => acc + (Number(v.stock) || 0), 0);
 
       return {
-        variants: nextVariants,
+        variants: synchronizedVariants,
         availableSizes: derivedSizes,
         sizes: derivedSizes,
         availableColors: derivedColors,
@@ -137,6 +255,7 @@ export const AdminProductEditPage: React.FC = () => {
           seoTitle: '',
           seoDescription: '',
           images: [],
+          colorImages: {},
           thumbnail: '',
           availableSizes: [],
           availableColors: [],
@@ -177,6 +296,7 @@ export const AdminProductEditPage: React.FC = () => {
               isPrimary: true,
             },
           ],
+          colorImages: {},
           variants: [
             { variantId: 'v-1', productId: '', size: 'M', color: 'Onyx Black', colorHex: '#111827', sku: '', stock: 15, reservedQuantity: 0, active: true },
             { variantId: 'v-2', productId: '', size: 'L', color: 'Onyx Black', colorHex: '#111827', sku: '', stock: 15, reservedQuantity: 0, active: true },
@@ -194,6 +314,13 @@ export const AdminProductEditPage: React.FC = () => {
   const [mediaLibrary, setMediaLibrary] = useState<DbMediaItem[]>([]);
   const [loadingMedia, setLoadingMedia] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  // Per-color swatch & per-color image manager state
+  const [newColorNameInput, setNewColorNameInput] = useState('');
+  const [newColorHexInput, setNewColorHexInput] = useState('#111827');
+  const [colorUrlInputs, setColorUrlInputs] = useState<Record<string, string>>({});
+  const [colorUploadBusy, setColorUploadBusy] = useState<Record<string, boolean>>({});
+  const [colorImageError, setColorImageError] = useState<string | null>(null);
 
   // AI Product Auto-Filler State
   const [aiInputMode, setAiInputMode] = useState<'upload' | 'drive'>('upload');
@@ -261,7 +388,8 @@ export const AdminProductEditPage: React.FC = () => {
             finalResolvedUrl = uploadRes.url;
           }
         } catch (uploadErr) {
-          console.warn('Media upload warning:', uploadErr);
+          setUploadError('Upload unavailable, paste an image URL');
+          setAiError('Upload unavailable, paste an image URL');
         }
       }
 
@@ -273,7 +401,9 @@ export const AdminProductEditPage: React.FC = () => {
       });
 
       setAiLastAnalysis(analysis);
-      const chosenImageUrl = finalResolvedUrl || analysis.resolvedImageUrl || aiImagePreview || '';
+      // Never store base64 (aiImagePreview) in product documents; only store short URLs
+      const candidateUrl = finalResolvedUrl || analysis.resolvedImageUrl || '';
+      const chosenImageUrl = sanitizeShortImageUrl(candidateUrl) || '';
 
       // Prepare images array
       const newImages = [...(formData.images || [])];
@@ -453,6 +583,11 @@ export const AdminProductEditPage: React.FC = () => {
         seoTitle: found.seoTitle || '',
         seoDescription: found.seoDescription || '',
         images,
+        colorImages: normalizeColorImagesMap(
+          found.colorImages,
+          images,
+          synced.availableColors.map((c: any) => c.name)
+        ),
         thumbnail: found.thumbnail || images[0]?.url || '',
         ...synced,
       });
@@ -505,6 +640,12 @@ export const AdminProductEditPage: React.FC = () => {
       setError('Please select a category.');
       return;
     }
+    if (productHasBase64Images(formData)) {
+      setError(
+        'Base64 (data:) images are not allowed in new saves. Please replace any legacy base64 image in Section 6 with a short image URL before saving.'
+      );
+      return;
+    }
 
     setSaving(true);
     setError('');
@@ -538,14 +679,21 @@ export const AdminProductEditPage: React.FC = () => {
               totalStock: typeof formData.totalStock === 'number' ? formData.totalStock : 0,
             };
 
+      const cleanColorImages = normalizeColorImagesMap(
+        formData.colorImages,
+        images,
+        synced.availableColors.map((c: any) => c.name)
+      );
+
       const payload: Partial<DbProduct> & Record<string, any> = {
         ...formData,
         advanceAmount: Math.max(0, Number(formData.advanceAmount || 0)),
         slug: safeSlug,
         tags: tagsArray,
         images,
+        colorImages: cleanColorImages,
         ...synced,
-        thumbnail: formData.thumbnail || images[0]?.url || '',
+        thumbnail: sanitizeShortImageUrl(formData.thumbnail) || images[0]?.url || '',
       };
 
       if (isEditing && id) {
@@ -563,12 +711,15 @@ export const AdminProductEditPage: React.FC = () => {
   };
 
   const handleAddVariant = () => {
+    const defaultCol = formData.availableColors?.[0]?.name || 'Onyx Black';
+    const defaultHex =
+      formData.availableColors?.[0]?.hex || suggestColorHex(defaultCol) || '#111827';
     const newVariant: DbProductVariant = {
       variantId: `v-${Date.now()}`,
       productId: formData.id || '',
       size: 'XL',
-      color: 'Onyx Black',
-      colorHex: '#111827',
+      color: defaultCol,
+      colorHex: defaultHex,
       sku: `${formData.sku || 'RCK'}-XL`,
       stock: 10,
       reservedQuantity: 0,
@@ -597,15 +748,254 @@ export const AdminProductEditPage: React.FC = () => {
     setFormData((prev) => {
       const nextVariants = [...(prev.variants || [])];
       if (!nextVariants[index]) return prev;
-      nextVariants[index] = {
-        ...nextVariants[index],
-        [field]: value,
-      };
+
+      if (field === 'color') {
+        const newColName = String(value);
+        const cleanCol = newColName.trim();
+        // Check if another variant already uses this color; if so, adopt its hex.
+        // Otherwise, if the color name matches a known color, suggest its hex automatically.
+        const existingSameColor = nextVariants.find(
+          (v, idx2) => idx2 !== index && v.color.trim().toLowerCase() === cleanCol.toLowerCase()
+        );
+        const suggested = suggestColorHex(cleanCol);
+        const nextHex =
+          existingSameColor?.colorHex ||
+          suggested ||
+          (nextVariants[index].colorHex && nextVariants[index].colorHex !== '#111827'
+            ? nextVariants[index].colorHex
+            : UNKNOWN_COLOR_PLACEHOLDER_HEX);
+
+        nextVariants[index] = {
+          ...nextVariants[index],
+          color: newColName,
+          colorHex: nextHex,
+        };
+      } else if (field === 'colorHex') {
+        const newHex = String(value);
+        const targetColorKey = (nextVariants[index].color || 'Standard').trim().toLowerCase();
+        // Apply this hex to ALL variant rows of the same color so rows can never disagree
+        for (let i = 0; i < nextVariants.length; i++) {
+          if ((nextVariants[i].color || 'Standard').trim().toLowerCase() === targetColorKey) {
+            nextVariants[i] = {
+              ...nextVariants[i],
+              colorHex: newHex,
+            };
+          }
+        }
+      } else {
+        nextVariants[index] = {
+          ...nextVariants[index],
+          [field]: value,
+        };
+      }
+
       return {
         ...prev,
         ...syncFormDataWithVariants(nextVariants, prev.availableColors, prev.availableSizes),
       };
     });
+  };
+
+  // Rename an entire color across all variant rows and migrate its per-color images
+  const handleRenameColorGroup = (oldColorName: string, newColorNameRaw: string) => {
+    const newColorName = newColorNameRaw;
+    const oldKey = oldColorName.trim().toLowerCase();
+    const suggested = suggestColorHex(newColorName.trim());
+
+    setFormData((prev) => {
+      const nextVariants = (prev.variants || []).map((v) => {
+        if ((v.color || 'Standard').trim().toLowerCase() === oldKey) {
+          return {
+            ...v,
+            color: newColorName,
+            colorHex: suggested || v.colorHex,
+          };
+        }
+        return v;
+      });
+
+      const nextColorImages: Record<string, string[]> = { ...(prev.colorImages || {}) };
+      const existingImgKey = Object.keys(nextColorImages).find(
+        (k) => k.toLowerCase() === oldKey
+      );
+      if (existingImgKey && newColorName.trim() && existingImgKey !== newColorName.trim()) {
+        nextColorImages[newColorName.trim()] = nextColorImages[existingImgKey];
+        delete nextColorImages[existingImgKey];
+      }
+
+      const prevColorsUpdated = (prev.availableColors || []).map((c) =>
+        c.name.trim().toLowerCase() === oldKey
+          ? { ...c, name: newColorName, hex: suggested || c.hex }
+          : c
+      );
+
+      return {
+        ...prev,
+        colorImages: nextColorImages,
+        ...syncFormDataWithVariants(nextVariants, prevColorsUpdated, prev.availableSizes),
+      };
+    });
+  };
+
+  // Change hex for an entire color group and sync to all variant rows of that color
+  const handleChangeColorGroupHex = (colorName: string, newHex: string) => {
+    const targetKey = colorName.trim().toLowerCase();
+    setFormData((prev) => {
+      const nextVariants = (prev.variants || []).map((v) =>
+        (v.color || 'Standard').trim().toLowerCase() === targetKey
+          ? { ...v, colorHex: newHex }
+          : v
+      );
+      const prevColorsUpdated = (prev.availableColors || []).map((c) =>
+        c.name.trim().toLowerCase() === targetKey ? { ...c, hex: newHex } : c
+      );
+      return {
+        ...prev,
+        ...syncFormDataWithVariants(nextVariants, prevColorsUpdated, prev.availableSizes),
+      };
+    });
+  };
+
+  // Add a new color group with variants for all existing sizes (or M, L, XL)
+  const handleAddColorGroup = () => {
+    const cleanName = newColorNameInput.trim();
+    if (!cleanName) return;
+    const suggested = suggestColorHex(cleanName);
+    const chosenHex =
+      isValidHexColor(newColorHexInput) &&
+      !(newColorHexInput === '#111827' && suggested && suggested !== '#111827')
+        ? normalizeHexColor(newColorHexInput)
+        : suggested || UNKNOWN_COLOR_PLACEHOLDER_HEX;
+
+    setFormData((prev) => {
+      const existingSizes =
+        Array.isArray(prev.availableSizes) && prev.availableSizes.length > 0
+          ? prev.availableSizes
+          : ['M', 'L', 'XL'];
+      const baseSku = prev.sku || 'RCK';
+      const newRows: DbProductVariant[] = existingSizes.map((sz, idx) => ({
+        variantId: `v-${Date.now()}-${idx}-${cleanName.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+        productId: prev.id || '',
+        size: sz,
+        color: cleanName,
+        colorHex: chosenHex,
+        sku: `${baseSku}-${sz}-${cleanName.slice(0, 3).toUpperCase()}`,
+        stock: 15,
+        reservedQuantity: 0,
+        active: true,
+      }));
+      const nextVariants = [...(prev.variants || []), ...newRows];
+      return {
+        ...prev,
+        ...syncFormDataWithVariants(nextVariants, prev.availableColors, prev.availableSizes),
+      };
+    });
+    setNewColorNameInput('');
+    setNewColorHexInput('#111827');
+  };
+
+  // Per-color image URL management
+  const handleAddColorImageUrl = (colorName: string, rawUrl?: string) => {
+    setColorImageError(null);
+    const inputVal = (rawUrl ?? colorUrlInputs[colorName] ?? '').trim();
+    if (!inputVal) return;
+
+    if (inputVal.toLowerCase().startsWith('data:')) {
+      setColorImageError('Base64 data URLs are not allowed. Please paste a short direct image URL.');
+      return;
+    }
+
+    const cleanUrl = sanitizeShortImageUrl(inputVal);
+    if (!cleanUrl) {
+      setColorImageError('Invalid or overly long URL. Please provide a valid short image URL.');
+      return;
+    }
+
+    setFormData((prev) => {
+      const map = { ...(prev.colorImages || {}) };
+      const existingKey =
+        Object.keys(map).find((k) => k.toLowerCase() === colorName.toLowerCase()) || colorName;
+      const list = Array.isArray(map[existingKey]) ? [...map[existingKey]] : [];
+      if (!list.includes(cleanUrl)) {
+        list.push(cleanUrl);
+      }
+      map[existingKey] = list;
+      return {
+        ...prev,
+        colorImages: map,
+      };
+    });
+
+    setColorUrlInputs((prev) => ({ ...prev, [colorName]: '' }));
+  };
+
+  const handleRemoveColorImageUrl = (colorName: string, urlIndex: number) => {
+    setFormData((prev) => {
+      const map = { ...(prev.colorImages || {}) };
+      const existingKey =
+        Object.keys(map).find((k) => k.toLowerCase() === colorName.toLowerCase()) || colorName;
+      const list = Array.isArray(map[existingKey]) ? [...map[existingKey]] : [];
+      list.splice(urlIndex, 1);
+      if (list.length === 0) {
+        delete map[existingKey];
+      } else {
+        map[existingKey] = list;
+      }
+      return {
+        ...prev,
+        colorImages: map,
+      };
+    });
+  };
+
+  const handleSetPrimaryColorImageUrl = (colorName: string, urlIndex: number) => {
+    setFormData((prev) => {
+      const map = { ...(prev.colorImages || {}) };
+      const existingKey =
+        Object.keys(map).find((k) => k.toLowerCase() === colorName.toLowerCase()) || colorName;
+      const list = Array.isArray(map[existingKey]) ? [...map[existingKey]] : [];
+      if (urlIndex > 0 && urlIndex < list.length) {
+        const [chosen] = list.splice(urlIndex, 1);
+        list.unshift(chosen);
+        map[existingKey] = list;
+      }
+      return {
+        ...prev,
+        colorImages: map,
+      };
+    });
+  };
+
+  const handleUploadColorImages = async (colorName: string, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setColorImageError(null);
+    setColorUploadBusy((prev) => ({ ...prev, [colorName]: true }));
+
+    try {
+      const compressedFiles: File[] = [];
+      for (let i = 0; i < files.length; i++) {
+        const compressed = await compressAndValidateImageFile(files[i]);
+        compressedFiles.push(compressed);
+      }
+
+      for (const file of compressedFiles) {
+        const uploaded = await AdminService.uploadMedia(file);
+        const cleanUrl = sanitizeShortImageUrl(uploaded?.url);
+        if (!cleanUrl) {
+          throw new Error(
+            'Upload returned an unsupported or non-short URL. Please paste a direct image URL instead.'
+          );
+        }
+        handleAddColorImageUrl(colorName, cleanUrl);
+      }
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      setColorImageError(
+        msg.includes('500 KB') ? msg : 'Upload unavailable, paste an image URL'
+      );
+    } finally {
+      setColorUploadBusy((prev) => ({ ...prev, [colorName]: false }));
+    }
   };
 
   const loadMediaLibrary = async () => {
@@ -625,24 +1015,23 @@ export const AdminProductEditPage: React.FC = () => {
     const validFiles: File[] = [];
     const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml', 'image/gif'];
 
-    for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      if (!allowedTypes.includes(f.type)) {
-        setUploadError(`'${f.name}' ফরম্যাট অনুমোদিত নয়। শুধুমাত্র JPEG, PNG, WEBP, GIF বা SVG ছবি আপলোড করুন।`);
-        return;
-      }
-      if (f.size > 10 * 1024 * 1024) {
-        setUploadError(`'${f.name}' ফাইলটির সাইজ ১০ মেগাবাইটের বেশি। অনুগ্রহ করে ছোট সাইজের ছবি আপলোড করুন।`);
-        return;
-      }
-      validFiles.push(f);
-    }
-
     setUploadingImages(true);
     setUploadError(null);
     setUploadSuccessMsg(null);
 
     try {
+      for (let i = 0; i < files.length; i++) {
+        const f = files[i];
+        if (!allowedTypes.includes(f.type)) {
+          setUploadError(`'${f.name}' ফরম্যাট অনুমোদিত নয়। শুধুমাত্র JPEG, PNG, WEBP, GIF বা SVG ছবি আপলোড করুন।`);
+          setUploadingImages(false);
+          return;
+        }
+        // Automatically resize to max 1200px, JPEG ~0.8, and reject if > 500 KB
+        const compressed = await compressAndValidateImageFile(f);
+        validFiles.push(compressed);
+      }
+
       let uploadedItems: DbMediaItem[] = [];
       if (validFiles.length === 1) {
         const single = await AdminService.uploadMedia(validFiles[0]);
@@ -651,12 +1040,18 @@ export const AdminProductEditPage: React.FC = () => {
         uploadedItems = await AdminService.uploadMultipleMedia(validFiles);
       }
 
-      const newImages = uploadedItems.map((item, idx) => ({
-        id: `img-${Date.now()}-${idx}`,
-        url: item.url,
-        alt: formData.name || item.originalName || 'Product Image',
-        isPrimary: false,
-      }));
+      const newImages = uploadedItems
+        .map((item, idx) => {
+          const cleanUrl = sanitizeShortImageUrl(item?.url);
+          if (!cleanUrl) return null;
+          return {
+            id: `img-${Date.now()}-${idx}`,
+            url: cleanUrl,
+            alt: formData.name || item.originalName || 'Product Image',
+            isPrimary: false,
+          };
+        })
+        .filter(Boolean) as any[];
 
       setFormData((prev) => {
         const existing = prev.images || [];
@@ -672,11 +1067,14 @@ export const AdminProductEditPage: React.FC = () => {
         };
       });
 
-      setUploadSuccessMsg(`${uploadedItems.length} টি ছবি সফলভাবে আপলোড এবং প্রোডাক্টে যুক্ত করা হয়েছে!`);
+      setUploadSuccessMsg(`${newImages.length} টি ছবি সফলভাবে কমপ্রেস (≤1200px, ≤500KB) ও আপলোড করা হয়েছে!`);
       setTimeout(() => setUploadSuccessMsg(null), 4000);
       loadMediaLibrary();
     } catch (err: any) {
-      setUploadError(err.message || 'ছবি আপলোড করতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
+      const msg = String(err?.message || '');
+      setUploadError(
+        msg.includes('500 KB') ? msg : 'Upload unavailable, paste an image URL'
+      );
     } finally {
       setUploadingImages(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -740,10 +1138,21 @@ export const AdminProductEditPage: React.FC = () => {
   };
 
   const handleAddImage = () => {
-    if (!newImageUrl.trim()) return;
+    setUploadError(null);
+    const raw = newImageUrl.trim();
+    if (!raw) return;
+    if (raw.toLowerCase().startsWith('data:')) {
+      setUploadError('Base64 data URLs are not allowed in product documents. Please paste a short direct image URL.');
+      return;
+    }
+    const cleanUrl = sanitizeShortImageUrl(raw);
+    if (!cleanUrl) {
+      setUploadError('Invalid image URL. Please paste a valid direct image URL or Google Drive share link.');
+      return;
+    }
     const newImg = {
       id: `img-${Date.now()}`,
-      url: newImageUrl.trim(),
+      url: cleanUrl,
       alt: formData.name || 'Product Image',
       isPrimary: (formData.images || []).length === 0,
     };
@@ -756,7 +1165,7 @@ export const AdminProductEditPage: React.FC = () => {
       return {
         ...prev,
         images: combined,
-        thumbnail: prev.thumbnail || newImageUrl.trim(),
+        thumbnail: prev.thumbnail || cleanUrl,
       };
     });
     setNewImageUrl('');
@@ -834,6 +1243,24 @@ export const AdminProductEditPage: React.FC = () => {
         <div className="p-8 rounded-[18px] bg-white border border-[#E2E8F0] flex items-center justify-center gap-3 text-xs font-bold text-[#64748B]">
           <Loader2 className="w-5 h-5 animate-spin text-[#FF8A32]" />
           <span>Loading product details...</span>
+        </div>
+      )}
+
+      {/* Warning Banner for Existing Base64 Images (needsImageMigration: true) */}
+      {(formData.needsImageMigration || productHasBase64Images(formData)) && (
+        <div
+          role="alert"
+          className="p-4 rounded-[14px] bg-[#FEF3C7] border border-[#F59E0B]/40 text-xs text-[#92400E] flex items-start gap-2.5"
+        >
+          <AlertCircle className="w-4 h-4 shrink-0 text-[#D97706] mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-black uppercase tracking-wide text-[11px] text-[#B45309]">
+              Legacy Base64 Image Detected (needsImageMigration: true)
+            </p>
+            <p className="font-medium">
+              This product currently has one or more <code>data:image</code> base64 images stored. They are kept as-is and still display on the storefront, but new saves require short image URLs. Replace the flagged base64 image(s) in Section 6 below before saving.
+            </p>
+          </div>
         </div>
       )}
 
@@ -1248,15 +1675,15 @@ export const AdminProductEditPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Section 5: Variants & Sizes/Colors */}
-        <div className="bg-white rounded-[18px] border border-[#E2E8F0] p-6 shadow-xs space-y-4">
+        {/* Section 5: Variants, Color Swatches & Per-Color Images */}
+        <div className="bg-white rounded-[18px] border border-[#E2E8F0] p-6 shadow-xs space-y-6">
           <div className="flex items-center justify-between pb-2 border-b border-[#F1F5F9]">
             <div>
               <h3 className="font-black text-sm uppercase text-[#172033]">
-                5. Size & Color Variants (Inventory Matrix)
+                5. Color Swatches, Per-Color Images & Size Variants
               </h3>
               <p className="text-[11px] text-[#64748B] mt-0.5">
-                Storefront color swatches and available sizes are automatically derived and synced from these active variants.
+                Each color has a unified hex swatch and optional per-color gallery images. Changing a color's hex updates all variant rows of that color automatically.
               </p>
             </div>
             <button
@@ -1265,114 +1692,360 @@ export const AdminProductEditPage: React.FC = () => {
               className="text-xs font-bold text-[#FF8A32] flex items-center gap-1 hover:underline shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Add Variant</span>
+              <span>Add Variant Row</span>
             </button>
           </div>
 
-          {/* Live Derived Swatches & Sizes Preview */}
-          {(Array.isArray(formData.availableColors) && formData.availableColors.length > 0) ||
-          (Array.isArray(formData.availableSizes) && formData.availableSizes.length > 0) ? (
-            <div className="p-3 rounded-[12px] bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-[#64748B] uppercase text-[10px]">
-                  Storefront Swatches ({formData.availableColors?.length || 0}):
-                </span>
-                {formData.availableColors?.map((c) => (
-                  <span
-                    key={c.name}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#E2E8F0] font-bold text-[#172033]"
-                  >
-                    <span
-                      className="w-3 h-3 rounded-full border border-black/15"
-                      style={{ backgroundColor: c.hex }}
-                    />
-                    <span>{c.name}</span>
-                  </span>
-                ))}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="font-bold text-[#64748B] uppercase text-[10px]">
-                  Sizes ({formData.availableSizes?.length || 0}):
-                </span>
-                {formData.availableSizes?.map((sz) => (
-                  <span
-                    key={sz}
-                    className="px-2 py-0.5 rounded-[6px] bg-white border border-[#E2E8F0] font-extrabold text-[#172033]"
-                  >
-                    {sz}
-                  </span>
-                ))}
-              </div>
+          {/* Per-Color Swatch & Per-Color Image Manager */}
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#172033] flex items-center gap-1.5">
+                <Palette className="w-4 h-4 text-[#FF8A32]" />
+                <span>Color Swatches & Per-Color Gallery Images ({formData.availableColors?.length || 0})</span>
+              </h4>
+              <span className="text-[11px] text-[#64748B]">
+                Known colors (pink, red, white, navy, etc.) auto-suggest their hex. Upload auto-compresses to ≤1200px JPEG (≤500 KB).
+              </span>
             </div>
-          ) : null}
 
-          <div className="space-y-2">
-            {formData.variants?.map((v, idx) => (
-              <div
-                key={v.variantId || idx}
-                className="grid grid-cols-2 sm:grid-cols-6 gap-2 p-3 rounded-[12px] bg-[#F8FAFC] border border-[#E2E8F0] items-center text-xs"
-              >
-                <div>
-                  <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">Size</label>
+            {colorImageError && (
+              <div className="p-3 rounded-[12px] bg-[#FEE2E2] border border-[#DC2626]/30 text-xs font-bold text-[#DC2626] flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{colorImageError}</span>
+              </div>
+            )}
+
+            {/* Add a New Color Group */}
+            <div className="p-3.5 rounded-[14px] bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-end gap-3">
+              <div className="flex-1 min-w-[160px]">
+                <label className="block text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                  New Color Name (e.g. Pink, Navy, Pure White)
+                </label>
+                <input
+                  type="text"
+                  value={newColorNameInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewColorNameInput(val);
+                    const suggested = suggestColorHex(val);
+                    if (suggested) {
+                      setNewColorHexInput(suggested);
+                    } else if (val.trim()) {
+                      setNewColorHexInput(UNKNOWN_COLOR_PLACEHOLDER_HEX);
+                    }
+                  }}
+                  placeholder="Type color name..."
+                  className="w-full text-xs p-2 bg-white border border-[#E2E8F0] rounded-[10px] font-bold text-[#172033]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-[#64748B] mb-1">
+                  Color Picker & Hex
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="color"
+                    value={isValidHexColor(newColorHexInput) ? normalizeHexColor(newColorHexInput) : '#94A3B8'}
+                    onChange={(e) => setNewColorHexInput(e.target.value.toUpperCase())}
+                    className="w-9 h-9 rounded-[8px] border border-[#E2E8F0] cursor-pointer bg-white p-0.5"
+                    title="Pick swatch color"
+                  />
                   <input
                     type="text"
-                    value={v.size}
-                    onChange={(e) => handleVariantChange(idx, 'size', e.target.value)}
-                    className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1 font-bold"
+                    value={newColorHexInput}
+                    onChange={(e) => setNewColorHexInput(e.target.value)}
+                    placeholder="#EC4899"
+                    className="w-24 text-xs p-2 bg-white border border-[#E2E8F0] rounded-[10px] font-mono font-bold text-[#172033]"
                   />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">Color Name</label>
-                  <input
-                    type="text"
-                    value={v.color}
-                    onChange={(e) => handleVariantChange(idx, 'color', e.target.value)}
-                    className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">Color Hex</label>
-                  <input
-                    type="text"
-                    value={v.colorHex}
-                    onChange={(e) => handleVariantChange(idx, 'colorHex', e.target.value)}
-                    className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">SKU</label>
-                  <input
-                    type="text"
-                    value={v.sku}
-                    onChange={(e) => handleVariantChange(idx, 'sku', e.target.value)}
-                    className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1 text-[11px]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">Stock</label>
-                  <input
-                    type="number"
-                    value={v.stock}
-                    onChange={(e) => handleVariantChange(idx, 'stock', Number(e.target.value))}
-                    className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1 font-bold"
-                  />
-                </div>
-
-                <div className="text-right pt-3 sm:pt-0">
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveVariant(idx)}
-                    className="text-[#DC2626] hover:text-[#B91C1C] p-1"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
                 </div>
               </div>
-            ))}
+
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={handleAddColorGroup}
+                disabled={!newColorNameInput.trim()}
+                leftIcon={<Plus className="w-3.5 h-3.5" />}
+              >
+                Add Color & Variants
+              </Button>
+            </div>
+
+            {/* Active Color Cards with Swatch Picker + Per-Color Image List */}
+            <div className="grid grid-cols-1 gap-4">
+              {(formData.availableColors || []).map((c, cIdx) => {
+                const colorKey =
+                  Object.keys(formData.colorImages || {}).find(
+                    (k) => k.toLowerCase() === c.name.toLowerCase()
+                  ) || c.name;
+                const assignedUrls = formData.colorImages?.[colorKey] || [];
+                const suggestedHex = suggestColorHex(c.name);
+                const needsManualHex =
+                  !suggestedHex &&
+                  (c.hex === UNKNOWN_COLOR_PLACEHOLDER_HEX || !isValidHexColor(c.hex));
+                const safePickerHex = isValidHexColor(c.hex)
+                  ? normalizeHexColor(c.hex)
+                  : '#94A3B8';
+
+                return (
+                  <div
+                    key={`${c.name}-${cIdx}`}
+                    className="p-4 rounded-[14px] bg-[#F8FAFC] border border-[#E2E8F0] space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-2.5 border-b border-[#E2E8F0]">
+                      <div className="flex flex-wrap items-center gap-3">
+                        {/* Real Hex-Filled Swatch Circle Preview */}
+                        <span
+                          className="w-7 h-7 rounded-full border border-black/20 shadow-xs shrink-0 ring-2 ring-offset-2 ring-[#FF8A32]/50"
+                          style={{ backgroundColor: safePickerHex }}
+                          title={`${c.name} (${c.hex})`}
+                        />
+
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-[#64748B]">
+                            Color Name (syncs all rows)
+                          </label>
+                          <input
+                            type="text"
+                            value={c.name}
+                            onChange={(e) => handleRenameColorGroup(c.name, e.target.value)}
+                            className="text-xs font-extrabold text-[#172033] bg-white border border-[#E2E8F0] rounded-[8px] px-2.5 py-1.5"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-bold uppercase text-[#64748B]">
+                            Swatch Hex (syncs all rows)
+                          </label>
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              type="color"
+                              value={safePickerHex}
+                              onChange={(e) =>
+                                handleChangeColorGroupHex(c.name, e.target.value.toUpperCase())
+                              }
+                              className="w-8 h-8 rounded-[8px] border border-[#E2E8F0] cursor-pointer bg-white p-0.5"
+                            />
+                            <input
+                              type="text"
+                              value={c.hex}
+                              onChange={(e) => handleChangeColorGroupHex(c.name, e.target.value)}
+                              className="w-24 text-xs font-mono font-bold text-[#172033] bg-white border border-[#E2E8F0] rounded-[8px] px-2 py-1.5"
+                            />
+                          </div>
+                        </div>
+
+                        {suggestedHex &&
+                          suggestedHex.toUpperCase() !== (c.hex || '').toUpperCase() && (
+                            <button
+                              type="button"
+                              onClick={() => handleChangeColorGroupHex(c.name, suggestedHex)}
+                              className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FFF0E3] text-[#C2410C] border border-[#FF8A32]/40 hover:bg-[#FF8A32] hover:text-white transition-colors"
+                            >
+                              Use suggested {suggestedHex}
+                            </button>
+                          )}
+
+                        {needsManualHex && (
+                          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#F59E0B]/40">
+                            Pick a custom hex for "{c.name}"
+                          </span>
+                        )}
+                      </div>
+
+                      <span className="text-[11px] font-bold text-[#64748B]">
+                        {assignedUrls.length > 0
+                          ? `${assignedUrls.length} color-specific image(s)`
+                          : 'Using default product gallery'}
+                      </span>
+                    </div>
+
+                    {/* Per-Color Image URLs & Upload Controls */}
+                    <div className="space-y-2.5">
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="url"
+                          value={colorUrlInputs[c.name] || ''}
+                          onChange={(e) =>
+                            setColorUrlInputs((prev) => ({ ...prev, [c.name]: e.target.value }))
+                          }
+                          placeholder={`Paste image URL for ${c.name} (https://... or Google Drive link)`}
+                          className="flex-1 text-xs p-2 bg-white border border-[#E2E8F0] rounded-[10px] outline-none"
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleAddColorImageUrl(c.name)}
+                        >
+                          Add URL
+                        </Button>
+
+                        <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-[10px] bg-[#172033] hover:bg-[#FF8A32] text-white text-xs font-bold cursor-pointer transition-colors shrink-0">
+                          {colorUploadBusy[c.name] ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <UploadCloud className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {colorUploadBusy[c.name] ? 'Compressing...' : `Upload for ${c.name}`}
+                          </span>
+                          <input
+                            type="file"
+                            multiple
+                            accept="image/jpeg,image/png,image/webp"
+                            className="hidden"
+                            disabled={Boolean(colorUploadBusy[c.name])}
+                            onChange={(e) => {
+                              handleUploadColorImages(c.name, e.target.files);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      {assignedUrls.length > 0 && (
+                        <div className="flex flex-wrap gap-2.5 pt-1">
+                          {assignedUrls.map((url, uIdx) => (
+                            <div
+                              key={`${url}-${uIdx}`}
+                              className={`relative w-20 aspect-[4/5] rounded-[10px] overflow-hidden border bg-white group ${
+                                uIdx === 0
+                                  ? 'border-[#FF8A32] ring-2 ring-[#FF8A32]/30'
+                                  : 'border-[#E2E8F0]'
+                              }`}
+                            >
+                              <img
+                                src={url}
+                                alt={`${c.name} #${uIdx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                              {uIdx === 0 ? (
+                                <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#FF8A32] text-white text-[8px] font-black uppercase">
+                                  Main
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => handleSetPrimaryColorImageUrl(c.name, uIdx)}
+                                  className="opacity-0 group-hover:opacity-100 absolute top-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[8px] font-bold"
+                                >
+                                  Set 1st
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveColorImageUrl(c.name, uIdx)}
+                                className="absolute top-1 right-1 p-1 rounded-full bg-black/60 text-white hover:bg-[#DC2626]"
+                                title="Remove image"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Individual Variant Rows Table */}
+          <div className="space-y-2 pt-2 border-t border-[#F1F5F9]">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase text-[#64748B]">
+                Variant Matrix Rows ({formData.variants?.length || 0})
+              </span>
+              <span className="text-[11px] text-[#64748B]">
+                Sizes: {formData.availableSizes?.join(', ') || 'None'}
+              </span>
+            </div>
+
+            {formData.variants?.map((v, idx) => {
+              const safeRowHex = isValidHexColor(v.colorHex)
+                ? normalizeHexColor(v.colorHex)
+                : '#94A3B8';
+              return (
+                <div
+                  key={v.variantId || idx}
+                  className="grid grid-cols-2 sm:grid-cols-6 gap-2 p-3 rounded-[12px] bg-[#F8FAFC] border border-[#E2E8F0] items-center text-xs"
+                >
+                  <div>
+                    <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">Size</label>
+                    <input
+                      type="text"
+                      value={v.size}
+                      onChange={(e) => handleVariantChange(idx, 'size', e.target.value)}
+                      className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1.5 font-bold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">Color Name</label>
+                    <input
+                      type="text"
+                      value={v.color}
+                      onChange={(e) => handleVariantChange(idx, 'color', e.target.value)}
+                      className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1.5"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">Color Hex</label>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="color"
+                        value={safeRowHex}
+                        onChange={(e) =>
+                          handleVariantChange(idx, 'colorHex', e.target.value.toUpperCase())
+                        }
+                        className="w-7 h-7 rounded-[6px] border border-[#E2E8F0] cursor-pointer bg-white p-0.5 shrink-0"
+                      />
+                      <input
+                        type="text"
+                        value={v.colorHex}
+                        onChange={(e) => handleVariantChange(idx, 'colorHex', e.target.value)}
+                        className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1.5 font-mono text-[11px]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">SKU</label>
+                    <input
+                      type="text"
+                      value={v.sku}
+                      onChange={(e) => handleVariantChange(idx, 'sku', e.target.value)}
+                      className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1.5 text-[11px]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] text-[#94A3B8] uppercase font-bold">Stock</label>
+                    <input
+                      type="number"
+                      value={v.stock}
+                      onChange={(e) => handleVariantChange(idx, 'stock', Number(e.target.value))}
+                      className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1.5 font-bold"
+                    />
+                  </div>
+
+                  <div className="text-right pt-3 sm:pt-0">
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveVariant(idx)}
+                      className="text-[#DC2626] hover:text-[#B91C1C] p-1"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -1645,8 +2318,14 @@ export const AdminProductEditPage: React.FC = () => {
                     </button>
 
                     {/* Bottom Indicator */}
-                    <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/70 to-transparent text-[10px] text-white truncate text-center">
-                      ছবি #{i + 1}
+                    <div className="absolute inset-x-0 bottom-0 p-1.5 bg-gradient-to-t from-black/80 to-transparent text-[10px] text-white truncate text-center">
+                      {isBase64DataUrl(img.url) ? (
+                        <span className="text-[#FCA5A5] font-black uppercase">
+                          ⚠ Base64 — Replace with URL
+                        </span>
+                      ) : (
+                        <span>ছবি #{i + 1}</span>
+                      )}
                     </div>
                   </div>
                 ))}

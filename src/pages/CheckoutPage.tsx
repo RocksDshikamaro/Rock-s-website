@@ -170,8 +170,12 @@ export const CheckoutPage: React.FC = () => {
         items: cart.map((item) => ({
           productId: item.productId,
           productName: item.productName,
+          productSlug: item.productSlug,
+          sku: item.sku,
           size: item.size,
           color: item.color,
+          colorHex: item.colorHex,
+          imageUrl: item.imageUrl,
           quantity: item.quantity,
         })),
       };

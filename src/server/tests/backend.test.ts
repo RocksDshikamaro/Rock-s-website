@@ -472,4 +472,298 @@ describe('ROCKS SHOP Backend & Database Engine Tests', () => {
       if (importedId) db.deleteProduct(importedId);
     }
   });
+
+  test('11. Per-color images & Base64 protection: switches gallery by selected color, falls back to default images, preserves existing base64 images with needsImageMigration: true on storefront/load, and guards against shortening image data', async () => {
+    const { formatProduct } = await import('../../services/productService');
+    const {
+      getImagesForColor,
+      getPrimaryImageForColor,
+      sanitizeShortImageUrl,
+      normalizeColorImagesMap,
+    } = await import('../../utils/colorUtils');
+    const { wouldRemoveOrShortenImageData } = await import('../db/database');
+
+    const testProdId = `prod-color-imgs-${Date.now()}`;
+    const defaultImg1 = 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?w=800';
+    const defaultImg2 = 'https://images.unsplash.com/photo-1509967419530-da38b4704bc6?w=800';
+    const charcoalImg1 = 'https://images.unsplash.com/photo-1578632767115-351597cf2477?w=800';
+    const charcoalImg2 = 'https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=800';
+    const pinkImg1 = 'https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=800';
+    const existingBase64 = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAA==';
+
+    try {
+      const saved = db.createProduct({
+        id: testProdId,
+        name: 'Multi-Color Gallery Hoodie',
+        slug: `multi-color-gallery-${Date.now()}`,
+        sku: `RCK-COLIMG-${Date.now()}`,
+        categoryId: 'cat-hoodies',
+        categoryName: 'Hoodies & Sweatshirts',
+        brand: "ROCK'S",
+        basePrice: 2350,
+        currency: 'BDT',
+        description: 'Hoodie with per-color images and an existing base64 image',
+        images: [
+          { id: 'img-def-1', url: existingBase64, alt: 'Existing Base64 Front', isPrimary: true },
+          { id: 'img-def-2', url: defaultImg2, alt: 'Default Back', isPrimary: false },
+        ],
+        colorImages: {
+          'Midnight Charcoal': [charcoalImg1, charcoalImg2],
+          Pink: [pinkImg1],
+          // Note: 'Onyx Black' intentionally has no entry in colorImages to test fallback
+        },
+        thumbnail: existingBase64,
+        availableColors: [],
+        availableSizes: [],
+        variants: [
+          {
+            variantId: `v-${testProdId}-chr-m`,
+            productId: testProdId,
+            size: 'M',
+            color: 'Midnight Charcoal',
+            colorHex: '#1E293B',
+            sku: 'RCK-CHR-M',
+            stock: 10,
+            reservedQuantity: 0,
+            active: true,
+          },
+          {
+            variantId: `v-${testProdId}-pnk-l`,
+            productId: testProdId,
+            size: 'L',
+            color: 'Pink',
+            colorHex: '#EC4899',
+            sku: 'RCK-PNK-L',
+            stock: 8,
+            reservedQuantity: 0,
+            active: true,
+          },
+          {
+            variantId: `v-${testProdId}-blk-xl`,
+            productId: testProdId,
+            size: 'XL',
+            color: 'Onyx Black',
+            colorHex: '#111827',
+            sku: 'RCK-BLK-XL',
+            stock: 5,
+            reservedQuantity: 0,
+            active: true,
+          },
+        ],
+        totalStock: 23,
+        lowStockThreshold: 5,
+        tags: ['hoodie'],
+        featured: false,
+        bestseller: false,
+        newArrival: true,
+        status: 'active',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+
+      // 1. Existing base64 images are NEVER deleted or shortened by normalizeProduct, and needsImageMigration is set to true
+      assert.equal(saved.images.length, 2, 'Existing base64 image must be kept as-is');
+      assert.equal(saved.images[0].url, existingBase64, 'Base64 URL must remain intact');
+      assert.equal(saved.thumbnail, existingBase64, 'Base64 thumbnail must remain intact');
+      assert.equal(saved.needsImageMigration, true, 'Product with base64 image must be flagged with needsImageMigration: true');
+
+      // 2. Startup normalization guard detects if any image would be removed or shortened
+      const safeCheck = wouldRemoveOrShortenImageData(saved, saved);
+      assert.equal(safeCheck.unsafe, false, 'Identical image data passes startup guard');
+      const shortenedClone = {
+        ...saved,
+        images: [{ id: 'img-def-2', url: defaultImg2, alt: 'Default Back', isPrimary: true }],
+      };
+      const unsafeCheck = wouldRemoveOrShortenImageData(saved, shortenedClone);
+      assert.equal(unsafeCheck.unsafe, true, 'Removing an image must trigger unsafe startup guard');
+
+      // 3. New save validators (sanitizeShortImageUrl) strictly reject base64
+      assert.equal(sanitizeShortImageUrl(existingBase64), null, 'New save validator must reject base64');
+      assert.deepEqual(
+        normalizeColorImagesMap({ Pink: [pinkImg1, existingBase64] }, [], ['Pink'], false),
+        { Pink: [pinkImg1] },
+        'New save colorImages validator must reject base64'
+      );
+
+      // 4. Storefront formatted product preserves existing base64 images AND switches gallery by selected color
+      const formatted = formatProduct(saved);
+      assert.equal(formatted.needsImageMigration, true);
+      const charcoalGallery = getImagesForColor(formatted, 'Midnight Charcoal');
+      assert.deepEqual(
+        charcoalGallery.map((i) => i.url),
+        [charcoalImg1, charcoalImg2],
+        'Selecting Midnight Charcoal returns its 2 assigned images'
+      );
+
+      const pinkGallery = getImagesForColor(formatted, 'Pink');
+      assert.deepEqual(
+        pinkGallery.map((i) => i.url),
+        [pinkImg1],
+        'Selecting Pink returns its assigned image'
+      );
+
+      // 5. Selecting a color with no colorImages ('Onyx Black') falls back to product.images (including existing base64 image!)
+      const blackFallbackGallery = getImagesForColor(formatted, 'Onyx Black');
+      assert.deepEqual(
+        blackFallbackGallery.map((i) => i.url),
+        [existingBase64, defaultImg2],
+        'Color without specific images falls back to default product.images including existing base64 image'
+      );
+
+      // 6. Product card primary image uses the first image of the default color ('Midnight Charcoal')
+      const cardPrimaryImg = getPrimaryImageForColor(formatted, formatted.colors[0]?.name);
+      assert.equal(
+        cardPrimaryImg,
+        charcoalImg1,
+        'Product card must show the first image of the default color'
+      );
+
+      // 7. Cart / Checkout image for Pink uses Pink's image
+      assert.equal(
+        getPrimaryImageForColor(formatted, 'Pink'),
+        pinkImg1,
+        'Cart and checkout must show the selected color image'
+      );
+    } finally {
+      db.deleteProduct(testProdId);
+    }
+  });
+
+  test('12. Real color swatches: suggests hex for known colors, never defaults unknown colors silently to black, and unifies mixed/missing variant hexes', async () => {
+    const {
+      suggestColorHex,
+      UNKNOWN_COLOR_PLACEHOLDER_HEX,
+    } = await import('../../utils/colorUtils');
+    const { deriveStorefrontProductOptions } = await import('../../services/productService');
+
+    // 1. Known colors suggest accurate hexes
+    assert.equal(suggestColorHex('Pink'), '#EC4899');
+    assert.equal(suggestColorHex('Red'), '#DC2626');
+    assert.equal(suggestColorHex('White'), '#FFFFFF');
+    assert.equal(suggestColorHex('Navy'), '#1E3A8A');
+    assert.equal(suggestColorHex('Midnight Charcoal'), '#1E293B');
+    assert.equal(suggestColorHex('Clay Orange'), '#FF8A32');
+
+    // 2. Unknown color names return null (never silently '#111827' black)
+    assert.equal(suggestColorHex('Nebula Quantum Haze'), null);
+
+    // 3. Product with mixed hexes for a color (2 variants with #DC2626 and 1 with #1E293B)
+    //    and missing hex for a known color ('Navy') + unknown color ('fkoyr custom')
+    const mixedProdId = `prod-mixed-hex-${Date.now()}`;
+    try {
+      const saved = db.createProduct({
+        id: mixedProdId,
+        name: 'Mixed Hex Normalization Tee',
+        slug: `mixed-hex-${Date.now()}`,
+        sku: `RCK-MIXHEX-${Date.now()}`,
+        categoryId: 'cat-drop-shoulder',
+        categoryName: 'Drop Shoulder T-Shirts',
+        brand: "ROCK'S",
+        basePrice: 1290,
+        currency: 'BDT',
+        description: 'Testing mixed and missing hex resolution',
+        images: [],
+        thumbnail: '',
+        availableColors: [],
+        availableSizes: [],
+        variants: [
+          {
+            variantId: `v-${mixedProdId}-1`,
+            productId: mixedProdId,
+            size: 'M',
+            color: 'Crimson Red',
+            colorHex: '#DC2626',
+            sku: 'RCK-RED-M',
+            stock: 5,
+            reservedQuantity: 0,
+            active: true,
+          },
+          {
+            variantId: `v-${mixedProdId}-2`,
+            productId: mixedProdId,
+            size: 'L',
+            color: 'Crimson Red',
+            colorHex: '#DC2626',
+            sku: 'RCK-RED-L',
+            stock: 5,
+            reservedQuantity: 0,
+            active: true,
+          },
+          {
+            variantId: `v-${mixedProdId}-3`,
+            productId: mixedProdId,
+            size: 'XL',
+            color: 'Crimson Red',
+            colorHex: '#1E293B', // mismatched hex on one variant row
+            sku: 'RCK-RED-XL',
+            stock: 5,
+            reservedQuantity: 0,
+            active: true,
+          },
+          {
+            variantId: `v-${mixedProdId}-4`,
+            productId: mixedProdId,
+            size: 'M',
+            color: 'Navy',
+            colorHex: '', // missing hex on known color
+            sku: 'RCK-NVY-M',
+            stock: 7,
+            reservedQuantity: 0,
+            active: true,
+          },
+          {
+            variantId: `v-${mixedProdId}-5`,
+            productId: mixedProdId,
+            size: 'L',
+            color: 'Custom Mystic Shade',
+            colorHex: '', // missing hex on unknown color
+            sku: 'RCK-MYS-L',
+            stock: 4,
+            reservedQuantity: 0,
+            active: true,
+          },
+        ],
+        totalStock: 26,
+        lowStockThreshold: 5,
+        tags: [],
+        featured: false,
+        bestseller: false,
+        newArrival: false,
+        status: 'active',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+
+      // All 3 Crimson Red variants must now agree on the most common hex (#DC2626)
+      const redVariants = saved.variants.filter((v) => v.color === 'Crimson Red');
+      assert.equal(redVariants.length, 3);
+      for (const rv of redVariants) {
+        assert.equal(rv.colorHex, '#DC2626', 'All Crimson Red variant rows must be unified to most common hex #DC2626');
+      }
+
+      // Navy variant with missing hex must receive #1E3A8A
+      const navyVariant = saved.variants.find((v) => v.color === 'Navy');
+      assert.equal(navyVariant?.colorHex, '#1E3A8A', 'Missing hex on known color Navy must auto-fill #1E3A8A');
+
+      // Unknown color with missing hex must NOT silently default to black (#111827); it uses placeholder and is flagged in needsManualHexColors
+      const unknownVariant = saved.variants.find((v) => v.color === 'Custom Mystic Shade');
+      assert.notEqual(unknownVariant?.colorHex, '#111827', 'Unknown color must never silently default to black');
+      assert.equal(unknownVariant?.colorHex, UNKNOWN_COLOR_PLACEHOLDER_HEX);
+      assert.ok(
+        saved.needsManualHexColors?.includes('Custom Mystic Shade'),
+        'Unknown color without hex must be listed in needsManualHexColors'
+      );
+
+      // Verify storefront deriveStorefrontProductOptions also returns the unified hexes
+      const derived = deriveStorefrontProductOptions(saved);
+      assert.deepEqual(derived.colors, [
+        { name: 'Crimson Red', hex: '#DC2626' },
+        { name: 'Navy', hex: '#1E3A8A' },
+        { name: 'Custom Mystic Shade', hex: UNKNOWN_COLOR_PLACEHOLDER_HEX },
+      ]);
+    } finally {
+      db.deleteProduct(mixedProdId);
+    }
+  });
 });
+

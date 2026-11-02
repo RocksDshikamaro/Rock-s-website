@@ -27,6 +27,8 @@ mediaRouter.get(
   }
 );
 
+const MAX_UPLOAD_BYTES = 500 * 1024; // 500 KB max after browser resize/compression
+
 /**
  * POST /api/media/upload
  * Uploads a single product image directly to Firebase Storage
@@ -42,12 +44,26 @@ mediaRouter.post(
         return res.status(400).json({ success: false, error: 'No file uploaded or file type rejected.' });
       }
 
+      if (req.file.size > MAX_UPLOAD_BYTES) {
+        return res.status(400).json({
+          success: false,
+          error: `File size (${(req.file.size / 1024).toFixed(1)} KB) exceeds the 500 KB limit. Please resize/compress to max 1200px (JPEG ~0.8) or paste a direct image URL.`,
+        });
+      }
+
       const filename = generateStorageFilename(req.file.originalname);
       const { url } = await FirestoreSyncService.uploadImageToStorage(
         req.file.buffer,
         filename,
         req.file.mimetype
       );
+
+      if (url.startsWith('data:')) {
+        return res.status(400).json({
+          success: false,
+          error: 'Base64 images are not allowed in product documents. Please paste a direct image URL.',
+        });
+      }
 
       const mediaItem: DbMediaItem = {
         id: `media-${Date.now()}`,
@@ -77,9 +93,9 @@ mediaRouter.post(
 
       return res.status(201).json({ success: true, media: saved });
     } catch (err: any) {
-      return res.status(500).json({
+      return res.status(400).json({
         success: false,
-        error: err?.message || 'Failed to upload image to Firebase Storage.',
+        error: err?.message || 'Upload unavailable, paste an image URL',
       });
     }
   }
@@ -99,6 +115,15 @@ mediaRouter.post(
       const files = req.files as Express.Multer.File[];
       if (!files || files.length === 0) {
         return res.status(400).json({ success: false, error: 'No files uploaded or file types rejected.' });
+      }
+
+      for (const f of files) {
+        if (f.size > MAX_UPLOAD_BYTES) {
+          return res.status(400).json({
+            success: false,
+            error: `'${f.originalname}' (${(f.size / 1024).toFixed(1)} KB) exceeds the 500 KB limit. Please resize/compress or paste a direct image URL.`,
+          });
+        }
       }
 
       const savedItems: DbMediaItem[] = [];
@@ -135,9 +160,9 @@ mediaRouter.post(
 
       return res.status(201).json({ success: true, media: savedItems });
     } catch (err: any) {
-      return res.status(500).json({
+      return res.status(400).json({
         success: false,
-        error: err?.message || 'Failed to upload images to Firebase Storage.',
+        error: err?.message || 'Upload unavailable, paste an image URL',
       });
     }
   }

@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
 import { deriveStorefrontProductOptions } from '../../services/productService';
+import { getImagesForColor, getPrimaryImageForColor } from '../../utils/colorUtils';
 import { PriceDisplay } from '../ui/PriceDisplay';
 import { Badge } from '../ui/Badge';
 import { Heart, Plus } from 'lucide-react';
@@ -24,14 +25,24 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
   const [isHovered, setIsHovered] = useState(false);
 
   const isFavorite = isInWishlist(product.id);
-  const images = Array.isArray(product.images) ? product.images : [];
-  const primaryImage = images.find((img) => img.isPrimary)?.url || images[0]?.url;
-  const secondaryImage = images[1]?.url || primaryImage;
 
   const { variants, colors, sizes } = useMemo(
     () => deriveStorefrontProductOptions(product),
     [product]
   );
+
+  const defaultColorName = colors[0]?.name || '';
+  const defaultColorGallery = useMemo(
+    () => getImagesForColor(product, defaultColorName),
+    [product, defaultColorName]
+  );
+  const primaryImage =
+    getPrimaryImageForColor(product, defaultColorName) ||
+    defaultColorGallery[0]?.url;
+  const secondaryImage =
+    defaultColorGallery[1]?.url ||
+    (Array.isArray(product.images) && product.images[1]?.url) ||
+    primaryImage;
 
   // Determine stock availability across variants
   const totalStock =

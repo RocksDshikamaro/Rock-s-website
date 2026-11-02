@@ -39,6 +39,7 @@ export interface DbProductImage {
   storageRef?: string;
   sourceType?: 'upload' | 'google_drive' | 'external';
   driveFileId?: string;
+  colorName?: string;
 }
 
 export interface DbProduct {
@@ -58,9 +59,12 @@ export interface DbProduct {
   costPrice?: number; // Restricted to authorized admin roles!
   currency: 'BDT';
   images: DbProductImage[];
+  colorImages?: Record<string, string[]>;
   thumbnail: string;
   availableSizes: string[];
   availableColors: { name: string; nameBn?: string; hex: string }[];
+  needsManualHexColors?: string[];
+  needsImageMigration?: boolean;
   variants: DbProductVariant[];
   totalStock: number;
   lowStockThreshold: number;

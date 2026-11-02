@@ -68,7 +68,10 @@ export interface Product {
   fitType: 'Oversized' | 'Drop Shoulder' | 'Baggy / Relaxed' | 'Wide Leg' | 'Boxy Regular' | string;
   fitTypeBn?: string;
   images: ProductImage[];
+  colorImages?: Record<string, string[]>;
   colors: { name: string; nameBn?: string; hex: string }[];
+  needsManualHexColors?: string[];
+  needsImageMigration?: boolean;
   sizes: string[];
   variants: ProductVariant[];
   measurements?: ProductMeasurement[];

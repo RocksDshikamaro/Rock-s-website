@@ -23,6 +23,14 @@ import {
   DbStoreSettings,
 } from './types';
 import { FirestoreSyncService } from '../services/firestoreSyncService';
+import {
+  isValidHexColor,
+  normalizeColorImagesMap,
+  normalizeExistingImageUrl,
+  productHasBase64Images,
+  resolveMostCommonHexForColor,
+  suggestColorHex,
+} from '../../utils/colorUtils';
 
 export function deriveOptionsFromVariants(
   variants: DbProductVariant[],
@@ -31,6 +39,7 @@ export function deriveOptionsFromVariants(
 ): {
   availableSizes: string[];
   availableColors: { name: string; nameBn?: string; hex: string }[];
+  needsManualHexColors: string[];
 } {
   const existingSizes: string[] = Array.isArray(existingSizesRaw)
     ? existingSizesRaw
@@ -38,22 +47,33 @@ export function deriveOptionsFromVariants(
         .map((s: string) => s.trim())
     : [];
 
+  const needsManualHexSet = new Set<string>();
+
   const existingColors: { name: string; nameBn?: string; hex: string }[] = Array.isArray(
     existingColorsRaw
   )
     ? existingColorsRaw
         .filter((c: any) => c !== null && c !== undefined)
-        .map((c: any) =>
-          typeof c === 'string'
-            ? { name: c.trim() || 'Standard', hex: '#111827' }
-            : {
-                name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Standard',
-                ...(typeof c?.nameBn === 'string' && c.nameBn.trim()
-                  ? { nameBn: c.nameBn.trim() }
-                  : {}),
-                hex: typeof c?.hex === 'string' && c.hex.trim() ? c.hex.trim() : '#111827',
-              }
-        )
+        .map((c: any) => {
+          const name =
+            typeof c === 'string'
+              ? c.trim() || 'Standard'
+              : typeof c?.name === 'string' && c.name.trim()
+              ? c.name.trim()
+              : 'Standard';
+          const rawHex = typeof c === 'object' && typeof c?.hex === 'string' ? c.hex.trim() : undefined;
+          const resolved = resolveMostCommonHexForColor(name, [rawHex], rawHex);
+          if (resolved.needsManualHex) {
+            needsManualHexSet.add(name);
+          }
+          return {
+            name,
+            ...(typeof c === 'object' && typeof c?.nameBn === 'string' && c.nameBn.trim()
+              ? { nameBn: c.nameBn.trim() }
+              : {}),
+            hex: resolved.hex,
+          };
+        })
     : [];
 
   const activeVariants = Array.isArray(variants)
@@ -70,6 +90,7 @@ export function deriveOptionsFromVariants(
     return {
       availableSizes: existingSizes,
       availableColors: existingColors,
+      needsManualHexColors: Array.from(needsManualHexSet),
     };
   }
 
@@ -83,29 +104,93 @@ export function deriveOptionsFromVariants(
     }
   }
 
+  // Group variants by lowercase color name to resolve the most common valid hex
+  // and synchronize that unified hex back onto all variant rows of that color
+  const colorGroups = new Map<
+    string,
+    { canonicalName: string; rawHexes: (string | undefined)[]; variantsRef: DbProductVariant[] }
+  >();
+
+  for (const v of Array.isArray(variants) ? variants : []) {
+    if (!v || typeof v !== 'object') continue;
+    const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
+    const key = colName.toLowerCase();
+    const rawHex = typeof (v as any)._rawColorHex === 'string'
+      ? (v as any)._rawColorHex
+      : typeof v.colorHex === 'string' && v.colorHex.trim()
+      ? v.colorHex.trim()
+      : undefined;
+
+    if (!colorGroups.has(key)) {
+      colorGroups.set(key, {
+        canonicalName: colName,
+        rawHexes: [rawHex],
+        variantsRef: [v],
+      });
+    } else {
+      const grp = colorGroups.get(key)!;
+      grp.rawHexes.push(rawHex);
+      grp.variantsRef.push(v);
+    }
+  }
+
   const seenColorKeys = new Set<string>();
   const derivedColors: { name: string; nameBn?: string; hex: string }[] = [];
+  const manualHexColors: string[] = [];
+
   for (const v of sourceVariants) {
     const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
     const key = colName.toLowerCase();
     if (!seenColorKeys.has(key)) {
       seenColorKeys.add(key);
+      const grp = colorGroups.get(key);
       const existingMatch = existingColors.find((ec) => ec.name.toLowerCase() === key);
-      const hex =
-        typeof v.colorHex === 'string' && v.colorHex.trim()
-          ? v.colorHex.trim()
-          : existingMatch?.hex || '#111827';
+      const resolved = resolveMostCommonHexForColor(
+        colName,
+        grp ? grp.rawHexes : [v.colorHex],
+        existingMatch?.hex
+      );
+
+      // Apply the resolved unified hex to ALL variant rows of this color so rows never disagree
+      if (grp) {
+        for (const variantRow of grp.variantsRef) {
+          variantRow.colorHex = resolved.hex;
+          delete (variantRow as any)._rawColorHex;
+        }
+      }
+
+      if (resolved.needsManualHex) {
+        manualHexColors.push(colName);
+      }
+
       derivedColors.push({
         name: colName,
         ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
-        hex,
+        hex: resolved.hex,
       });
+    }
+  }
+
+  // Also ensure any inactive-only color groups have their variant rows unified
+  for (const [key, grp] of colorGroups.entries()) {
+    if (!seenColorKeys.has(key)) {
+      const existingMatch = existingColors.find((ec) => ec.name.toLowerCase() === key);
+      const resolved = resolveMostCommonHexForColor(
+        grp.canonicalName,
+        grp.rawHexes,
+        existingMatch?.hex
+      );
+      for (const variantRow of grp.variantsRef) {
+        variantRow.colorHex = resolved.hex;
+        delete (variantRow as any)._rawColorHex;
+      }
     }
   }
 
   return {
     availableSizes: derivedSizes.length > 0 ? derivedSizes : existingSizes,
     availableColors: derivedColors.length > 0 ? derivedColors : existingColors,
+    needsManualHexColors: manualHexColors,
   };
 }
 
@@ -147,19 +232,29 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
       if (!img) {
         target.images.splice(i, 1);
       } else if (typeof img === 'string') {
-        target.images[i] = {
-          id: `img-${rawId}-${i}`,
-          url: img,
-          alt: name,
-          isPrimary: i === 0,
-        };
-      } else if (typeof img === 'object') {
-        img.id = typeof img.id === 'string' && img.id ? img.id : `img-${rawId}-${i}`;
-        img.url = typeof img.url === 'string' ? img.url : '';
-        img.alt = typeof img.alt === 'string' && img.alt ? img.alt : name;
-        img.isPrimary = Boolean(img.isPrimary ?? i === 0);
-        if (!img.url) {
+        const cleanUrl = normalizeExistingImageUrl(img);
+        if (!cleanUrl) {
           target.images.splice(i, 1);
+        } else {
+          target.images[i] = {
+            id: `img-${rawId}-${i}`,
+            url: cleanUrl,
+            alt: name,
+            isPrimary: i === 0,
+          };
+        }
+      } else if (typeof img === 'object') {
+        const cleanUrl = normalizeExistingImageUrl(typeof img.url === 'string' ? img.url : '');
+        if (!cleanUrl) {
+          target.images.splice(i, 1);
+        } else {
+          img.id = typeof img.id === 'string' && img.id ? img.id : `img-${rawId}-${i}`;
+          img.url = cleanUrl;
+          img.alt = typeof img.alt === 'string' && img.alt ? img.alt : name;
+          img.isPrimary = Boolean(img.isPrimary ?? i === 0);
+          if (typeof img.colorName === 'string' && img.colorName.trim()) {
+            img.colorName = img.colorName.trim();
+          }
         }
       }
     }
@@ -184,8 +279,10 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
         typeof v.productId === 'string' && v.productId.trim() ? v.productId.trim() : rawId;
       v.size = typeof v.size === 'string' && v.size.trim() ? v.size.trim() : 'M';
       v.color = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
-      v.colorHex =
-        typeof v.colorHex === 'string' && v.colorHex.trim() ? v.colorHex.trim() : '#111827';
+      // Preserve raw colorHex (even if empty/missing) so deriveOptionsFromVariants can detect missing vs valid hexes
+      const rawHex = typeof v.colorHex === 'string' && isValidHexColor(v.colorHex) ? v.colorHex.trim() : '';
+      (v as any)._rawColorHex = rawHex;
+      v.colorHex = rawHex;
       v.sku =
         typeof v.sku === 'string' && v.sku.trim() ? v.sku.trim() : `${sku}-${v.size}-${vIdx}`;
       if (
@@ -212,11 +309,34 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
   const variants: DbProductVariant[] = target.variants;
   const images: DbProductImage[] = target.images;
 
-  const { availableSizes, availableColors } = deriveOptionsFromVariants(
+  const { availableSizes, availableColors, needsManualHexColors } = deriveOptionsFromVariants(
     variants,
     Array.isArray(target.availableColors) ? target.availableColors : target.colors,
     Array.isArray(target.availableSizes) ? target.availableSizes : target.sizes
   );
+
+  const colorImages = normalizeColorImagesMap(
+    target.colorImages,
+    images,
+    availableColors.map((c) => c.name),
+    true // Keep existing base64 images intact on load/read
+  );
+
+  // Flag products whose title explicitly starts with a known non-black color (e.g. "Pink fkoyr")
+  // while their only variant color was left at the default template "Onyx Black" (#111827)
+  const firstTitleWord = name.split(/\s+/)[0] || '';
+  const titleColorHex = suggestColorHex(firstTitleWord);
+  if (
+    titleColorHex &&
+    titleColorHex !== '#111827' &&
+    titleColorHex !== '#0F172A' &&
+    availableColors.length === 1 &&
+    availableColors[0].name.toLowerCase() === 'onyx black' &&
+    availableColors[0].hex.toUpperCase() === '#111827' &&
+    !needsManualHexColors.includes('Onyx Black')
+  ) {
+    needsManualHexColors.push('Onyx Black');
+  }
 
   const tags: string[] = Array.isArray(target.tags)
     ? target.tags
@@ -261,10 +381,9 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
       ? target.categoryName.trim()
       : 'Drop Shoulder T-Shirts';
 
-  const thumbnail =
-    typeof target.thumbnail === 'string' && target.thumbnail.trim()
-      ? target.thumbnail.trim()
-      : images[0]?.url || (typeof target.image === 'string' ? target.image : '');
+  const cleanThumb = normalizeExistingImageUrl(target.thumbnail);
+  const cleanLegacyImg = normalizeExistingImageUrl(target.image);
+  const thumbnail = cleanThumb || images[0]?.url || cleanLegacyImg || '';
 
   target.id = rawId;
   target.name = name;
@@ -294,11 +413,22 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
   }
   target.currency = 'BDT';
   target.images = images;
+  target.colorImages = colorImages;
   target.thumbnail = thumbnail;
   target.availableSizes = availableSizes;
   target.sizes = availableSizes;
   target.availableColors = availableColors;
   target.colors = availableColors;
+  if (needsManualHexColors.length > 0) {
+    target.needsManualHexColors = needsManualHexColors;
+  } else {
+    delete target.needsManualHexColors;
+  }
+  if (productHasBase64Images(target)) {
+    target.needsImageMigration = true;
+  } else {
+    delete target.needsImageMigration;
+  }
   target.variants = variants;
   target.totalStock = totalStock;
   target.lowStockThreshold =
@@ -328,6 +458,140 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
   target.updatedAt = typeof target.updatedAt === 'string' && target.updatedAt ? target.updatedAt : now;
 
   return target as DbProduct;
+}
+
+/**
+ * Checks whether normalizing a product would remove or shorten ANY existing image data
+ * (`images`, `thumbnail`, or `colorImages`).
+ * Startup normalization must NEVER write to Firestore if this returns `unsafe: true`.
+ */
+export function wouldRemoveOrShortenImageData(
+  rawProduct: any,
+  normalizedProduct: DbProduct
+): { unsafe: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  const rawImages = Array.isArray(rawProduct?.images) ? rawProduct.images.filter(Boolean) : [];
+  const normImages = Array.isArray(normalizedProduct?.images) ? normalizedProduct.images : [];
+
+  if (normImages.length < rawImages.length) {
+    reasons.push(`images count reduced (${rawImages.length} -> ${normImages.length})`);
+  }
+
+  for (let i = 0; i < rawImages.length; i++) {
+    const rawUrl = String(
+      typeof rawImages[i] === 'string' ? rawImages[i] : rawImages[i]?.url || ''
+    ).trim();
+    const normUrl = String(normImages[i]?.url || '').trim();
+    if (rawUrl && (!normUrl || normUrl.length < rawUrl.length)) {
+      reasons.push(
+        `image[${i}] URL removed or shortened (len ${rawUrl.length} -> ${normUrl.length})`
+      );
+    }
+  }
+
+  const rawThumb = String(rawProduct?.thumbnail || '').trim();
+  const normThumb = String(normalizedProduct?.thumbnail || '').trim();
+  if (rawThumb && (!normThumb || normThumb.length < rawThumb.length)) {
+    reasons.push(`thumbnail removed or shortened (len ${rawThumb.length} -> ${normThumb.length})`);
+  }
+
+  if (rawProduct?.colorImages && typeof rawProduct.colorImages === 'object') {
+    const normColorImgs = normalizedProduct?.colorImages || {};
+    for (const [colKey, rawUrls] of Object.entries(rawProduct.colorImages)) {
+      const rawArr = Array.isArray(rawUrls)
+        ? rawUrls
+        : typeof rawUrls === 'string'
+        ? [rawUrls]
+        : [];
+      const matchingKey = Object.keys(normColorImgs).find(
+        (k) => k.toLowerCase() === colKey.toLowerCase()
+      );
+      const normArr = matchingKey ? normColorImgs[matchingKey] || [] : [];
+      if (normArr.length < rawArr.length) {
+        reasons.push(
+          `colorImages["${colKey}"] count reduced (${rawArr.length} -> ${normArr.length})`
+        );
+      }
+      for (let j = 0; j < rawArr.length; j++) {
+        const rU = String(typeof rawArr[j] === 'string' ? rawArr[j] : (rawArr[j] as any)?.url || '').trim();
+        const nU = String(normArr[j] || '').trim();
+        if (rU && (!nU || nU.length < rU.length)) {
+          reasons.push(
+            `colorImages["${colKey}"][${j}] shortened (len ${rU.length} -> ${nU.length})`
+          );
+        }
+      }
+    }
+  }
+
+  return { unsafe: reasons.length > 0, reasons };
+}
+
+/**
+ * Computes human-readable normalization diffs between a raw Firestore product
+ * and its normalized counterpart so startup logs exactly what changed.
+ */
+export function computeProductNormalizationChanges(
+  rawProduct: any,
+  normalizedProduct: DbProduct
+): string[] {
+  const changes: string[] = [];
+  const fmtColors = (arr: any) =>
+    Array.isArray(arr)
+      ? arr
+          .map((c: any) =>
+            typeof c === 'string' ? c : `${c?.name || ''}:${String(c?.hex || '').toUpperCase()}`
+          )
+          .join('|')
+      : '';
+  const fmtSizes = (arr: any) => (Array.isArray(arr) ? arr.join('|') : '');
+
+  const rawAvailColors = fmtColors(rawProduct?.availableColors);
+  const rawColors = fmtColors(rawProduct?.colors);
+  const normAvailColors = fmtColors(normalizedProduct.availableColors);
+
+  if (rawAvailColors !== normAvailColors || rawColors !== normAvailColors) {
+    changes.push(`availableColors/colors -> [${normAvailColors}]`);
+  }
+
+  const rawAvailSizes = fmtSizes(rawProduct?.availableSizes);
+  const rawSizes = fmtSizes(rawProduct?.sizes);
+  const normAvailSizes = fmtSizes(normalizedProduct.availableSizes);
+
+  if (rawAvailSizes !== normAvailSizes || rawSizes !== normAvailSizes) {
+    changes.push(`availableSizes/sizes -> [${normAvailSizes}]`);
+  }
+
+  const rawVarHexes = Array.isArray(rawProduct?.variants)
+    ? rawProduct.variants
+        .map((v: any) => `${v?.color || ''}:${String(v?.colorHex || '').toUpperCase()}`)
+        .join('|')
+    : '';
+  const normVarHexes = Array.isArray(normalizedProduct.variants)
+    ? normalizedProduct.variants
+        .map((v) => `${v.color}:${String(v.colorHex || '').toUpperCase()}`)
+        .join('|')
+    : '';
+
+  if (rawVarHexes !== normVarHexes) {
+    changes.push(`variant colorHexes unified`);
+  }
+
+  if (Boolean(rawProduct?.needsImageMigration) !== Boolean(normalizedProduct.needsImageMigration)) {
+    changes.push(`needsImageMigration: ${Boolean(normalizedProduct.needsImageMigration)}`);
+  }
+
+  const rawManual = Array.isArray(rawProduct?.needsManualHexColors)
+    ? rawProduct.needsManualHexColors.join('|')
+    : '';
+  const normManual = Array.isArray(normalizedProduct.needsManualHexColors)
+    ? normalizedProduct.needsManualHexColors.join('|')
+    : '';
+  if (rawManual !== normManual) {
+    changes.push(`needsManualHexColors: [${normManual}]`);
+  }
+
+  return changes;
 }
 
 interface StoreData {
@@ -494,12 +758,49 @@ class RocksDatabase {
           }
         }
 
-        // 2. Products: load from Firestore if non-empty, normalize every product (rebuilding colors/sizes from variants), and persist normalized lists back to Firestore; only seed if Firestore is empty
+        // 2. Products: load from Firestore if non-empty, normalize every product in memory,
+        //    and NEVER write back to Firestore if normalization would remove or shorten any existing image data.
+        //    Log what startup normalization changes.
         if (cloud.products.length > 0) {
-          this.data.products = cloud.products
-            .filter(Boolean)
-            .map((p, idx) => normalizeProduct(p, idx));
-          await FirestoreSyncService.syncAllProducts(this.data.products);
+          const normalizedList: DbProduct[] = [];
+          const safeProductsToWrite: DbProduct[] = [];
+
+          for (let idx = 0; idx < cloud.products.length; idx++) {
+            const rawProd = cloud.products[idx];
+            if (!rawProd) continue;
+            const cloned = JSON.parse(JSON.stringify(rawProd));
+            const normProd = normalizeProduct(cloned, idx);
+
+            const imgGuard = wouldRemoveOrShortenImageData(rawProd, normProd);
+            if (imgGuard.unsafe) {
+              console.warn(
+                `[ROCKS SHOP] Startup normalization guard: Refusing to write product "${rawProd.id}" ("${rawProd.name}") to Firestore because it would remove or shorten existing image data: ${imgGuard.reasons.join('; ')}`
+              );
+              // Keep raw image fields untouched in memory as well
+              normProd.images = Array.isArray(rawProd.images) ? rawProd.images : normProd.images;
+              normProd.thumbnail = rawProd.thumbnail || normProd.thumbnail;
+              if (rawProd.colorImages) {
+                normProd.colorImages = rawProd.colorImages;
+              }
+              normalizedList.push(normProd);
+              continue;
+            }
+
+            const diffChanges = computeProductNormalizationChanges(rawProd, normProd);
+            if (diffChanges.length > 0) {
+              console.log(
+                `[ROCKS SHOP] Startup normalization for "${normProd.id}" ("${normProd.name}"): ${diffChanges.join('; ')}`
+              );
+              safeProductsToWrite.push(normProd);
+            }
+
+            normalizedList.push(normProd);
+          }
+
+          this.data.products = normalizedList;
+          if (safeProductsToWrite.length > 0) {
+            await FirestoreSyncService.syncAllProducts(safeProductsToWrite);
+          }
         } else if (this.data.products.length > 0) {
           this.data.products = this.data.products
             .filter(Boolean)

@@ -5,6 +5,7 @@
 
 import { db } from '../db/database';
 import { DbProduct, DbProductImage, DbProductVariant } from '../db/types';
+import { suggestColorHex, UNKNOWN_COLOR_PLACEHOLDER_HEX } from '../../utils/colorUtils';
 
 export interface RawSheetRow {
   product_id?: string;
@@ -246,54 +247,9 @@ export class SheetImportService {
   }
 
   /**
-   * Streetwear color mapping with hex codes
+   * Streetwear color mapping with hex codes (uses shared suggestColorHex; never defaults unknown colors silently to black)
    */
   static mapColors(colorInput?: string): { name: string; hex: string }[] {
-    const colorMap: Record<string, string> = {
-      black: '#111827',
-      'onyx black': '#111827',
-      'pure black': '#0F172A',
-      'deep pitch black': '#0F172A',
-      'stealth black': '#111827',
-      'abyss black': '#090D16',
-      'washed black': '#1C1917',
-      'faded black': '#1F2937',
-      'midnight charcoal': '#1E293B',
-      'dark slate': '#1E293B',
-      'slate mineral': '#334155',
-      charcoal: '#334155',
-      white: '#FFFFFF',
-      'pure white': '#F8FAFC',
-      'off white': '#F8FAFC',
-      'off-white': '#F5F5F4',
-      orange: '#FF8A32',
-      'clay orange': '#FF8A32',
-      'sky blue': '#38BDF8',
-      'sky frost': '#38BDF8',
-      'sky electric': '#38BDF8',
-      'electric sky': '#38BDF8',
-      'sky blue accent': '#38BDF8',
-      'sky mineral wash': '#38BDF8',
-      blue: '#2563EB',
-      navy: '#1E3A8A',
-      'stonewashed indigo': '#1E3A8A',
-      grey: '#6B7280',
-      gray: '#6B7280',
-      'graphite grey': '#374151',
-      'vintage acid grey': '#4B5563',
-      'washed grey': '#4B5563',
-      'washed olive': '#4B5563',
-      'military olive': '#3F4F38',
-      olive: '#4B5320',
-      green: '#15803D',
-      beige: '#D4B996',
-      sand: '#E2D9C8',
-      brown: '#78350F',
-      red: '#DC2626',
-      maroon: '#831843',
-      purple: '#7E22CE',
-    };
-
     if (!colorInput || !colorInput.trim()) {
       return [{ name: 'Onyx Black', hex: '#111827' }];
     }
@@ -309,9 +265,10 @@ export class SheetImportService {
 
     return items.map((rawCol) => {
       const hexMatch = rawCol.match(/(#[0-9a-fA-F]{3,6})/);
-      const colName = rawCol.replace(/(#[0-9a-fA-F]{3,6})/, '').replace(/[()]/g, '').trim() || rawCol.trim();
-      const lower = colName.toLowerCase();
-      const hex = hexMatch ? hexMatch[1] : colorMap[lower] || '#111827';
+      const colName =
+        rawCol.replace(/(#[0-9a-fA-F]{3,6})/, '').replace(/[()]/g, '').trim() || rawCol.trim();
+      const suggested = suggestColorHex(colName);
+      const hex = hexMatch ? hexMatch[1].toUpperCase() : suggested || UNKNOWN_COLOR_PLACEHOLDER_HEX;
       return { name: colName, hex };
     });
   }

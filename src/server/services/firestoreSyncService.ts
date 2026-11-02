@@ -19,6 +19,12 @@ import {
   DbProduct,
   DbStoreSettings,
 } from '../db/types';
+import {
+  normalizeColorImagesMap,
+  normalizeExistingImageUrl,
+  productHasBase64Images,
+  resolveMostCommonHexForColor,
+} from '../../utils/colorUtils';
 
 let adminDb: Firestore | null = null;
 let syncAvailable = true;
@@ -142,15 +148,46 @@ function buildProductPayload(product: DbProduct) {
         const existingMatch = existingColors.find(
           (ec: any) => typeof ec?.name === 'string' && ec.name.toLowerCase() === key
         );
+        const colorHexes = sourceVariants
+          .filter((sv) => (sv.color || 'Standard').trim().toLowerCase() === key)
+          .map((sv) => sv.colorHex);
+        const resolved = resolveMostCommonHexForColor(colName, colorHexes, existingMatch?.hex);
         derivedColors.push({
           name: colName,
           ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
-          hex: (typeof v.colorHex === 'string' && v.colorHex.trim()) || existingMatch?.hex || '#111827',
+          hex: resolved.hex,
         });
       }
     }
   }
   const availableColors = sourceVariants.length > 0 ? derivedColors : existingColors;
+
+  const cleanImages = (Array.isArray(product.images) ? product.images : [])
+    .map((img: any) => {
+      const rawUrl = typeof img === 'string' ? img : img?.url;
+      const cleanUrl = normalizeExistingImageUrl(rawUrl);
+      if (!cleanUrl) return null;
+      return typeof img === 'string'
+        ? { id: `img-${product.id}`, url: cleanUrl, alt: product.name || 'Product' }
+        : { ...img, url: cleanUrl };
+    })
+    .filter(Boolean);
+
+  const colorImages = normalizeColorImagesMap(
+    product.colorImages,
+    cleanImages,
+    availableColors.map((c: any) => c.name),
+    true
+  );
+
+  const cleanThumbnail =
+    normalizeExistingImageUrl(product.thumbnail) || (cleanImages[0] as any)?.url || '';
+
+  const hasBase64 = productHasBase64Images({
+    images: cleanImages,
+    thumbnail: cleanThumbnail,
+    colorImages,
+  });
 
   return sanitizeForFirestore({
     id: product.id,
@@ -169,8 +206,14 @@ function buildProductPayload(product: DbProduct) {
     shortDescription: product.shortDescription || '',
     description: product.description || '',
     descriptionBn: product.descriptionBn || '',
-    images: Array.isArray(product.images) ? product.images : [],
-    thumbnail: product.thumbnail || (product.images?.[0]?.url ?? ''),
+    images: cleanImages,
+    colorImages,
+    thumbnail: cleanThumbnail,
+    needsImageMigration: hasBase64,
+    needsManualHexColors:
+      Array.isArray(product.needsManualHexColors) && product.needsManualHexColors.length > 0
+        ? product.needsManualHexColors
+        : [],
     availableSizes,
     sizes: availableSizes,
     availableColors,
@@ -234,7 +277,8 @@ function handleSyncError(err: any) {
 export class FirestoreSyncService {
   /**
    * Uploads an image buffer directly to Firebase Cloud Storage (`products/<filename>`)
-   * and returns its public download URL (never relies on ephemeral local `uploads/`).
+   * and returns its short public download URL (never relies on ephemeral local `uploads/`
+   * and NEVER returns base64 data URIs).
    */
   static async uploadImageToStorage(
     buffer: Buffer,
@@ -272,10 +316,7 @@ export class FirestoreSyncService {
       }
     }
 
-    // Fallback if Firebase Storage credentials/bucket are unavailable in local preview:
-    // return an inline data URI so the image persists inside Firestore without local `uploads/`
-    const base64DataUrl = `data:${mimeType};base64,${buffer.toString('base64')}`;
-    return { url: base64DataUrl, storagePath };
+    throw new Error('Upload unavailable, paste an image URL');
   }
 
   /**
@@ -419,6 +460,12 @@ export class FirestoreSyncService {
           description: typeof data.description === 'string' ? data.description : '',
           descriptionBn: typeof data.descriptionBn === 'string' ? data.descriptionBn : '',
           images,
+          colorImages: normalizeColorImagesMap(
+            data.colorImages,
+            images,
+            availableColors.map((c: any) => c.name),
+            true
+          ),
           thumbnail: typeof data.thumbnail === 'string' && data.thumbnail.trim() ? data.thumbnail.trim() : (images[0]?.url || ''),
           availableSizes,
           sizes: availableSizes,

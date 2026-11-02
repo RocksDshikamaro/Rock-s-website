@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ProductImage } from '../../types';
 import { getFallbackImage } from '../../utils/formatters';
 
@@ -15,6 +15,13 @@ export interface ProductGalleryProps {
 export const ProductGallery: React.FC<ProductGalleryProps> = ({ images, productName }) => {
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [imageErrors, setImageErrors] = useState<Record<number, boolean>>({});
+
+  // Reset gallery index to the first image whenever the selected color's images list changes
+  const imageSignature = Array.isArray(images) ? images.map((img) => img.url).join('|') : '';
+  useEffect(() => {
+    setSelectedIndex(0);
+    setImageErrors({});
+  }, [imageSignature]);
 
   const validImages = Array.isArray(images) && images.length > 0
     ? images

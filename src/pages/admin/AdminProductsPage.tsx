@@ -122,6 +122,32 @@ export const AdminProductsPage: React.FC = () => {
         </div>
       )}
 
+      {/* Warning Banner for Legacy Base64 Images (needsImageMigration: true) */}
+      {products.some((p) => p.needsImageMigration) && (
+        <div
+          role="alert"
+          className="p-4 rounded-[14px] bg-[#FEF3C7] border border-[#F59E0B]/40 text-xs text-[#92400E] flex items-start gap-2.5"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0 text-[#D97706] mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-black uppercase tracking-wide text-[11px] text-[#B45309]">
+              Image Migration Needed ({products.filter((p) => p.needsImageMigration).length}{' '}
+              product(s) with Base64 data:image URLs)
+            </p>
+            <p className="font-medium">
+              Existing base64 images are preserved and still displayed on the storefront, but new saves require short image URLs. Please edit{' '}
+              <strong>
+                {products
+                  .filter((p) => p.needsImageMigration)
+                  .map((p) => `"${p.name}"`)
+                  .join(', ')}
+              </strong>{' '}
+              to replace base64 images with short image URLs.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Filter / Search Bar */}
       <div className="bg-white rounded-[18px] border border-[#E2E8F0] p-4 shadow-xs flex flex-col md:flex-row gap-3 items-center justify-between">
         <form onSubmit={handleSearchSubmit} className="relative w-full md:max-w-xs">
@@ -200,9 +226,22 @@ export const AdminProductsPage: React.FC = () => {
                           alt={p.name || 'Product'}
                           className="w-10 h-12 rounded-[8px] object-cover bg-[#F1F5F9] shrink-0"
                         />
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-0.5">
                           <p className="font-bold text-sm text-[#172033] truncate max-w-xs">{p.name}</p>
-                          <span className="text-[10px] text-[#94A3B8] uppercase">SKU: {p.sku || '—'}</span>
+                          <span className="text-[10px] text-[#94A3B8] uppercase block">SKU: {p.sku || '—'}</span>
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {p.needsImageMigration && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626] border border-[#FECACA] text-[9px] font-black uppercase">
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                                Base64 Image (needsImageMigration)
+                              </span>
+                            )}
+                            {Array.isArray(p.needsManualHexColors) && p.needsManualHexColors.length > 0 && (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF3C7] text-[#B45309] border border-[#F59E0B]/40 text-[9px] font-black uppercase">
+                                Needs Manual Hex: {p.needsManualHexColors.join(', ')}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
                       <td className="font-semibold text-[#64748B]">{p.categoryName || 'Streetwear'}</td>

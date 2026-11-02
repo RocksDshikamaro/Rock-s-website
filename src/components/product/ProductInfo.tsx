@@ -26,9 +26,15 @@ import {
 
 export interface ProductInfoProps {
   product: Product;
+  selectedColor?: string;
+  onColorChange?: (colorName: string) => void;
 }
 
-export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
+export const ProductInfo: React.FC<ProductInfoProps> = ({
+  product,
+  selectedColor: externalSelectedColor,
+  onColorChange,
+}) => {
   const { language, addToCart, isInWishlist, toggleWishlist, setSizeGuideCategory, t } = useStore();
   const navigate = useNavigate();
 
@@ -65,7 +71,15 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
     return inStockColor?.name || colors[0]?.name || 'Standard';
   }, [colors]);
 
-  const [selectedColor, setSelectedColor] = useState<string>(firstAvailableColor);
+  const [internalSelectedColor, setInternalSelectedColor] = useState<string>(firstAvailableColor);
+  const selectedColor = externalSelectedColor || internalSelectedColor;
+
+  const handleSelectColor = (colorName: string) => {
+    setInternalSelectedColor(colorName);
+    if (onColorChange) {
+      onColorChange(colorName);
+    }
+  };
 
   // When a color is selected, show ONLY the sizes that exist for that color in active variants
   const sizesForSelectedColor = useMemo(() => {
@@ -97,7 +111,10 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
 
   // Reset/sync selectedColor and selectedSize when product or color changes
   useEffect(() => {
-    setSelectedColor(firstAvailableColor);
+    setInternalSelectedColor(firstAvailableColor);
+    if (onColorChange) {
+      onColorChange(firstAvailableColor);
+    }
   }, [product?.id, firstAvailableColor]);
 
   useEffect(() => {
@@ -281,7 +298,7 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
                   key={c.name}
                   type="button"
                   onClick={() => {
-                    setSelectedColor(c.name);
+                    handleSelectColor(c.name);
                     if (variants.length > 0) {
                       const colorVars = variants.filter(
                         (v) => v.color.toLowerCase() === c.name.toLowerCase()
@@ -296,7 +313,7 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
                       }
                     }
                   }}
-                  className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-bold border transition-all ${
+                  className={`inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full text-xs font-bold border transition-all ${
                     isSelected
                       ? 'border-[#FF8A32] bg-[#FFF0E3] text-[#172033] shadow-xs ring-1 ring-[#FF8A32]'
                       : isColorSoldOut
@@ -305,7 +322,9 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
                   }`}
                 >
                   <span
-                    className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
+                    className={`w-4 h-4 rounded-full border border-black/20 shrink-0 transition-all ${
+                      isSelected ? 'ring-2 ring-offset-2 ring-[#FF8A32] scale-110' : ''
+                    }`}
                     style={{ backgroundColor: c.hex }}
                   />
                   <span className={isColorSoldOut ? 'line-through' : ''}>

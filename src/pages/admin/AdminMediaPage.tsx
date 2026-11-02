@@ -66,7 +66,10 @@ export const AdminMediaPage: React.FC = () => {
       loadMedia();
       setFeedback({ type: 'success', message: 'Media uploaded successfully.' });
     } catch (err: any) {
-      setFeedback({ type: 'error', message: err.message || 'Upload failed' });
+      setFeedback({
+        type: 'error',
+        message: 'Upload unavailable, paste an image URL',
+      });
     } finally {
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';

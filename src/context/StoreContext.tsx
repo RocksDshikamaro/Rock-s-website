@@ -5,6 +5,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { CartItem, Language, Product } from '../types';
+import { getPrimaryImageForColor } from '../utils/colorUtils';
 
 export interface ToastItem {
   id: string;
@@ -251,7 +252,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       product.colors?.find((c) => c.name.toLowerCase() === (color || '').toLowerCase())?.hex ||
       '#172033';
     const images = Array.isArray(product.images) ? product.images : [];
-    const primaryImg = images.find((i) => i.isPrimary)?.url || images[0]?.url || '';
+    const primaryImg =
+      getPrimaryImageForColor(product, color) ||
+      images.find((i) => i.isPrimary)?.url ||
+      images[0]?.url ||
+      '';
 
     setCart((prev) => {
       const existing = prev.find((item) => item.id === itemId);

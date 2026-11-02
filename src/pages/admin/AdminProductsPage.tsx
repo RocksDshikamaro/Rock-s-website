@@ -31,12 +31,16 @@ export const AdminProductsPage: React.FC = () => {
           category: selectedCategory,
           status: selectedStatus,
         }),
-        AdminService.getCategories(),
+        AdminService.getCategories().catch(() => [] as DbCategory[]),
       ]);
-      setProducts(prodRes.products);
-      setCategories(cats);
-    } catch (err) {
+      setProducts(Array.isArray(prodRes?.products) ? prodRes.products : []);
+      setCategories(Array.isArray(cats) ? cats : []);
+    } catch (err: any) {
       console.error(err);
+      setFeedback({
+        type: 'error',
+        message: err?.message || 'Failed to load products from server.',
+      });
     } finally {
       setLoading(false);
     }
@@ -182,23 +186,28 @@ export const AdminProductsPage: React.FC = () => {
               </thead>
               <tbody className="divide-y divide-[#E2E8F0]">
                 {products.map((p) => {
-                  const isLow = p.totalStock <= p.lowStockThreshold;
+                  const images = Array.isArray(p.images) ? p.images : [];
+                  const variants = Array.isArray(p.variants) ? p.variants : [];
+                  const totalStock = typeof p.totalStock === 'number' ? p.totalStock : 0;
+                  const lowStockThreshold = typeof p.lowStockThreshold === 'number' ? p.lowStockThreshold : 5;
+                  const isLow = totalStock <= lowStockThreshold;
+                  const thumbUrl = p.thumbnail || images[0]?.url || 'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=200';
                   return (
                     <tr key={p.id} className="hover:bg-[#F8FAFC]">
                       <td className="py-3 px-4 flex items-center gap-3">
                         <img
-                          src={p.thumbnail || p.images[0]?.url}
-                          alt={p.name}
+                          src={thumbUrl}
+                          alt={p.name || 'Product'}
                           className="w-10 h-12 rounded-[8px] object-cover bg-[#F1F5F9] shrink-0"
                         />
                         <div className="min-w-0">
                           <p className="font-bold text-sm text-[#172033] truncate max-w-xs">{p.name}</p>
-                          <span className="text-[10px] text-[#94A3B8] uppercase">SKU: {p.sku}</span>
+                          <span className="text-[10px] text-[#94A3B8] uppercase">SKU: {p.sku || '—'}</span>
                         </div>
                       </td>
-                      <td className="font-semibold text-[#64748B]">{p.categoryName}</td>
+                      <td className="font-semibold text-[#64748B]">{p.categoryName || 'Streetwear'}</td>
                       <td>
-                        <span className="font-black text-[#172033] block">{formatPrice(p.basePrice, 'en')}</span>
+                        <span className="font-black text-[#172033] block">{formatPrice(p.basePrice || 0, 'en')}</span>
                         {p.advanceAmount && p.advanceAmount > 0 ? (
                           <span className="inline-block text-[10px] font-bold text-[#FF8A32] bg-[#FFF0E3] px-1.5 py-0.5 rounded mt-0.5">
                             Advance: ৳{p.advanceAmount}
@@ -215,32 +224,32 @@ export const AdminProductsPage: React.FC = () => {
                       <td>
                         <span
                           className={`font-extrabold ${
-                            p.totalStock === 0
+                            totalStock === 0
                               ? 'text-[#DC2626]'
                               : isLow
                               ? 'text-[#D97706]'
                               : 'text-[#16A34A]'
                           }`}
                         >
-                          {p.totalStock} units
+                          {totalStock} units
                         </span>
-                        {p.variants.length > 0 && (
+                        {variants.length > 0 && (
                           <span className="block text-[10px] text-[#94A3B8]">
-                            ({p.variants.length} variants)
+                            ({variants.length} variants)
                           </span>
                         )}
                       </td>
                       <td>
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                            p.status === 'active'
+                            (p.status || 'active') === 'active'
                               ? 'bg-[#DCFCE7] text-[#16A34A]'
                               : p.status === 'draft'
                               ? 'bg-[#FEF3C7] text-[#B45309]'
                               : 'bg-[#F1F5F9] text-[#64748B]'
                           }`}
                         >
-                          {p.status}
+                          {p.status || 'active'}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">

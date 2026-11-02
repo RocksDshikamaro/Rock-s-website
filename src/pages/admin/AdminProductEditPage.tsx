@@ -35,52 +35,92 @@ export const AdminProductEditPage: React.FC = () => {
   const navigate = useNavigate();
 
   const [categories, setCategories] = useState<DbCategory[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<boolean>(isEditing);
+  const [productLoaded, setProductLoaded] = useState<boolean>(!isEditing);
+  const [loadError, setLoadError] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   // Form State
-  const [formData, setFormData] = useState<Partial<DbProduct>>({
-    name: '',
-    nameBn: '',
-    slug: '',
-    brand: "ROCK'S",
-    sku: '',
-    categoryId: '',
-    shortDescription: '',
-    description: '',
-    basePrice: 1200,
-    compareAtPrice: 1500,
-    costPrice: 550,
-    advanceAmount: 0,
-    currency: 'BDT',
-    status: 'active',
-    featured: false,
-    bestseller: false,
-    newArrival: true,
-    totalStock: 30,
-    lowStockThreshold: 5,
-    fabric: '100% Combed Compact Cotton',
-    gsm: 240,
-    fitType: 'Drop Shoulder',
-    tags: ['drop-shoulder', 'heavyweight'],
-    seoTitle: '',
-    seoDescription: '',
-    images: [
-      {
-        id: 'img-1',
-        url: 'https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=800&auto=format&fit=crop&q=80',
-        alt: 'Front View',
-        isPrimary: true,
-      },
-    ],
-    variants: [
-      { variantId: 'v-1', productId: '', size: 'M', color: 'Onyx Black', colorHex: '#111827', sku: '', stock: 15, reservedQuantity: 0, active: true },
-      { variantId: 'v-2', productId: '', size: 'L', color: 'Onyx Black', colorHex: '#111827', sku: '', stock: 15, reservedQuantity: 0, active: true },
-    ],
-  });
+  const [formData, setFormData] = useState<Partial<DbProduct>>(() =>
+    isEditing
+      ? {
+          name: '',
+          nameBn: '',
+          slug: '',
+          brand: "ROCK'S",
+          sku: '',
+          categoryId: '',
+          categoryName: '',
+          shortDescription: '',
+          description: '',
+          descriptionBn: '',
+          basePrice: 0,
+          compareAtPrice: 0,
+          costPrice: 0,
+          advanceAmount: 0,
+          currency: 'BDT',
+          status: 'active',
+          featured: false,
+          bestseller: false,
+          newArrival: false,
+          totalStock: 0,
+          lowStockThreshold: 5,
+          fabric: '',
+          gsm: 240,
+          fitType: 'Drop Shoulder',
+          tags: [],
+          seoTitle: '',
+          seoDescription: '',
+          images: [],
+          thumbnail: '',
+          availableSizes: [],
+          availableColors: [],
+          variants: [],
+        }
+      : {
+          name: '',
+          nameBn: '',
+          slug: '',
+          brand: "ROCK'S",
+          sku: '',
+          categoryId: '',
+          shortDescription: '',
+          description: '',
+          descriptionBn: '',
+          basePrice: 1200,
+          compareAtPrice: 1500,
+          costPrice: 550,
+          advanceAmount: 0,
+          currency: 'BDT',
+          status: 'active',
+          featured: false,
+          bestseller: false,
+          newArrival: true,
+          totalStock: 30,
+          lowStockThreshold: 5,
+          fabric: '100% Combed Compact Cotton',
+          gsm: 240,
+          fitType: 'Drop Shoulder',
+          tags: ['drop-shoulder', 'heavyweight'],
+          seoTitle: '',
+          seoDescription: '',
+          images: [
+            {
+              id: 'img-1',
+              url: 'https://images.unsplash.com/photo-1583743814966-8936f5b7be1a?w=800&auto=format&fit=crop&q=80',
+              alt: 'Front View',
+              isPrimary: true,
+            },
+          ],
+          variants: [
+            { variantId: 'v-1', productId: '', size: 'M', color: 'Onyx Black', colorHex: '#111827', sku: '', stock: 15, reservedQuantity: 0, active: true },
+            { variantId: 'v-2', productId: '', size: 'L', color: 'Onyx Black', colorHex: '#111827', sku: '', stock: 15, reservedQuantity: 0, active: true },
+          ],
+        }
+  );
 
-  const [tagInput, setTagInput] = useState('drop-shoulder, heavyweight');
+  const [tagInput, setTagInput] = useState(isEditing ? '' : 'drop-shoulder, heavyweight');
   const [newImageUrl, setNewImageUrl] = useState('');
   const [uploadingImages, setUploadingImages] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -250,30 +290,128 @@ export const AdminProductEditPage: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    AdminService.getCategories().then((cats) => {
-      setCategories(cats);
-      if (!isEditing && cats.length > 0) {
-        setFormData((prev) => ({ ...prev, categoryId: cats[0].id }));
-      }
-    });
+  const loadProductForEdit = React.useCallback(async () => {
+    if (!isEditing || !id) return;
+    setLoading(true);
+    setLoadError('');
+    setError('');
+    setProductLoaded(false);
 
-    if (isEditing && id) {
-      setLoading(true);
-      AdminService.getProducts({ search: id })
-        .then((res) => {
-          const found = res.products.find((p: any) => p.id === id);
-          if (found) {
-            setFormData(found);
-            setTagInput(found.tags?.join(', ') || '');
-          }
-        })
-        .finally(() => setLoading(false));
+    try {
+      let found: DbProduct | undefined;
+      try {
+        found = await AdminService.getProductById(id);
+      } catch (directErr: any) {
+        // Fallback: search admin products list if direct endpoint had a transient issue
+        const res = await AdminService.getProducts({ search: id });
+        found = Array.isArray(res?.products)
+          ? res.products.find((p: any) => p.id === id)
+          : undefined;
+        if (!found) {
+          throw directErr;
+        }
+      }
+
+      if (!found) {
+        throw new Error(`Product "${id}" was not found.`);
+      }
+
+      const images = Array.isArray(found.images) ? found.images : [];
+      const variants = Array.isArray(found.variants) ? found.variants : [];
+      const tags = Array.isArray(found.tags) ? found.tags : [];
+      const availableSizes = Array.isArray(found.availableSizes) ? found.availableSizes : [];
+      const availableColors = Array.isArray(found.availableColors) ? found.availableColors : [];
+
+      setFormData({
+        ...found,
+        id: found.id,
+        name: found.name || '',
+        nameBn: found.nameBn || '',
+        slug: found.slug || '',
+        brand: found.brand || "ROCK'S",
+        sku: found.sku || '',
+        categoryId: found.categoryId || '',
+        categoryName: found.categoryName || '',
+        shortDescription: found.shortDescription || '',
+        description: found.description || '',
+        descriptionBn: found.descriptionBn || '',
+        basePrice: typeof found.basePrice === 'number' ? found.basePrice : Number(found.basePrice) || 0,
+        compareAtPrice:
+          found.compareAtPrice !== undefined && found.compareAtPrice !== null
+            ? Number(found.compareAtPrice)
+            : 0,
+        costPrice:
+          found.costPrice !== undefined && found.costPrice !== null
+            ? Number(found.costPrice)
+            : 0,
+        advanceAmount:
+          typeof found.advanceAmount === 'number'
+            ? found.advanceAmount
+            : Number(found.advanceAmount) || 0,
+        currency: 'BDT',
+        status: found.status || 'active',
+        featured: Boolean(found.featured),
+        bestseller: Boolean(found.bestseller),
+        newArrival: Boolean(found.newArrival),
+        totalStock:
+          typeof found.totalStock === 'number'
+            ? found.totalStock
+            : variants.reduce((acc, v) => acc + (Number(v.stock) || 0), 0),
+        lowStockThreshold:
+          typeof found.lowStockThreshold === 'number' ? found.lowStockThreshold : 5,
+        fabric: found.fabric || '',
+        gsm: found.gsm !== undefined && found.gsm !== null ? Number(found.gsm) : 240,
+        fitType: found.fitType || 'Drop Shoulder',
+        tags,
+        seoTitle: found.seoTitle || '',
+        seoDescription: found.seoDescription || '',
+        images,
+        thumbnail: found.thumbnail || images[0]?.url || '',
+        availableSizes,
+        availableColors,
+        variants,
+      });
+      setTagInput(tags.join(', '));
+      setProductLoaded(true);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to load product details from server.';
+      setLoadError(msg);
+      setError(msg);
+      setProductLoaded(false);
+    } finally {
+      setLoading(false);
     }
   }, [id, isEditing]);
 
+  useEffect(() => {
+    AdminService.getCategories()
+      .then((cats) => {
+        const safeCats = Array.isArray(cats) ? cats : [];
+        setCategories(safeCats);
+        if (!isEditing && safeCats.length > 0) {
+          setFormData((prev) => ({ ...prev, categoryId: prev.categoryId || safeCats[0].id }));
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to load categories:', err);
+      });
+
+    if (isEditing && id) {
+      loadProductForEdit();
+    }
+  }, [id, isEditing, loadProductForEdit]);
+
+  const isSaveDisabled = saving || loading || (isEditing && (!productLoaded || Boolean(loadError)));
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isEditing && (!productLoaded || loadError)) {
+      setError(
+        loadError ||
+          'Cannot save: product failed to load from the server. Please retry loading first so existing data is not overwritten.'
+      );
+      return;
+    }
     if (!formData.name?.trim()) {
       setError('Product name is required.');
       return;
@@ -301,11 +439,34 @@ export const AdminProductEditPage: React.FC = () => {
       if (!safeSlug) {
         safeSlug = `product-${Date.now().toString(36)}`;
       }
-      const payload = {
+      const variants = Array.isArray(formData.variants) ? formData.variants : [];
+      const images = Array.isArray(formData.images) ? formData.images : [];
+      const computedSizes =
+        variants.length > 0
+          ? Array.from(new Set(variants.map((v) => v.size).filter(Boolean)))
+          : Array.isArray(formData.availableSizes)
+          ? formData.availableSizes
+          : [];
+      const computedColors =
+        variants.length > 0
+          ? Array.from(new Set(variants.map((v) => v.color).filter(Boolean))).map((name) => ({
+              name,
+              hex: variants.find((v) => v.color === name)?.colorHex || '#111827',
+            }))
+          : Array.isArray(formData.availableColors)
+          ? formData.availableColors
+          : [];
+
+      const payload: Partial<DbProduct> = {
         ...formData,
         advanceAmount: Math.max(0, Number(formData.advanceAmount || 0)),
         slug: safeSlug,
         tags: tagsArray,
+        images,
+        variants,
+        availableSizes: computedSizes,
+        availableColors: computedColors,
+        thumbnail: formData.thumbnail || images[0]?.url || '',
       };
 
       if (isEditing && id) {
@@ -514,7 +675,11 @@ export const AdminProductEditPage: React.FC = () => {
             <span>Back to Products</span>
           </Link>
           <h1 className="text-2xl font-black text-[#172033] uppercase">
-            {isEditing ? `Edit: ${formData.name}` : 'Create New Streetwear Product'}
+            {isEditing
+              ? loading
+                ? 'Loading Product...'
+                : `Edit: ${formData.name || id}`
+              : 'Create New Streetwear Product'}
           </h1>
         </div>
 
@@ -524,15 +689,51 @@ export const AdminProductEditPage: React.FC = () => {
           size="md"
           onClick={handleSave}
           isLoading={saving}
+          disabled={isSaveDisabled}
           leftIcon={<Save className="w-4 h-4" />}
         >
           {isEditing ? 'Save Changes' : 'Publish Product'}
         </Button>
       </div>
 
-      {error && (
-        <div className="p-4 rounded-[14px] bg-[#FEE2E2] text-xs text-[#DC2626] font-bold border border-[#DC2626]/20">
-          {error}
+      {(error || loadError) && (
+        <div
+          role="alert"
+          className="p-4 rounded-[14px] bg-[#FEE2E2] text-xs text-[#DC2626] font-bold border border-[#DC2626]/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#DC2626]" />
+            <div>
+              <p className="font-black uppercase tracking-wide text-[11px] mb-0.5">
+                {loadError ? 'Failed to Load Product' : 'Error'}
+              </p>
+              <p>{error || loadError}</p>
+              {isEditing && (!productLoaded || loadError) && (
+                <p className="text-[11px] font-semibold mt-1 text-[#B91C1C]">
+                  Save is disabled to protect your existing product from being overwritten with blank fields.
+                </p>
+              )}
+            </div>
+          </div>
+          {isEditing && loadError && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={loadProductForEdit}
+              leftIcon={<RefreshCw className="w-3.5 h-3.5" />}
+              className="border-[#DC2626]/40 text-[#DC2626] hover:bg-[#FECACA]/40 shrink-0"
+            >
+              Retry Loading
+            </Button>
+          )}
+        </div>
+      )}
+
+      {loading && isEditing && (
+        <div className="p-8 rounded-[18px] bg-white border border-[#E2E8F0] flex items-center justify-center gap-3 text-xs font-bold text-[#64748B]">
+          <Loader2 className="w-5 h-5 animate-spin text-[#FF8A32]" />
+          <span>Loading product details...</span>
         </div>
       )}
 
@@ -837,6 +1038,19 @@ export const AdminProductEditPage: React.FC = () => {
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-bold text-[#172033] uppercase mb-1.5">
+              Description (Bangla)
+            </label>
+            <textarea
+              rows={3}
+              value={formData.descriptionBn || ''}
+              onChange={(e) => setFormData({ ...formData, descriptionBn: e.target.value })}
+              placeholder="প্রিমিয়াম হেভিওয়েট কম্বড কটনে তৈরি..."
+              className="w-full text-xs p-3 bg-white border border-[#E2E8F0] rounded-[14px] outline-none"
+            />
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Input
               label="Fabric Composition"
@@ -847,7 +1061,7 @@ export const AdminProductEditPage: React.FC = () => {
             <Input
               label="Fabric Weight (GSM)"
               type="number"
-              value={formData.gsm || ''}
+              value={formData.gsm ?? ''}
               onChange={(e) => setFormData({ ...formData, gsm: Number(e.target.value) })}
               placeholder="240"
             />
@@ -1365,13 +1579,42 @@ export const AdminProductEditPage: React.FC = () => {
               <label className="flex items-center gap-2 text-xs font-bold text-[#172033] cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={formData.newArrival}
+                  checked={Boolean(formData.newArrival)}
                   onChange={(e) => setFormData({ ...formData, newArrival: e.target.checked })}
                   className="accent-[#FF8A32] w-4 h-4"
                 />
                 <span>New Drop</span>
               </label>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2">
+            <Input
+              label="Total Stock (Fallback)"
+              type="number"
+              min="0"
+              value={formData.totalStock ?? 0}
+              onChange={(e) => setFormData({ ...formData, totalStock: Math.max(0, Number(e.target.value)) })}
+            />
+            <Input
+              label="Low Stock Alert Threshold"
+              type="number"
+              min="0"
+              value={formData.lowStockThreshold ?? 5}
+              onChange={(e) => setFormData({ ...formData, lowStockThreshold: Math.max(0, Number(e.target.value)) })}
+            />
+            <Input
+              label="SEO Title"
+              value={formData.seoTitle || ''}
+              onChange={(e) => setFormData({ ...formData, seoTitle: e.target.value })}
+              placeholder="Custom SEO title for search engines"
+            />
+            <Input
+              label="SEO Meta Description"
+              value={formData.seoDescription || ''}
+              onChange={(e) => setFormData({ ...formData, seoDescription: e.target.value })}
+              placeholder="Custom meta description"
+            />
           </div>
         </div>
 
@@ -1381,7 +1624,13 @@ export const AdminProductEditPage: React.FC = () => {
               Cancel
             </Button>
           </Link>
-          <Button type="submit" variant="primary" size="lg" isLoading={saving}>
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            isLoading={saving}
+            disabled={isSaveDisabled}
+          >
             {isEditing ? 'Save Product Changes' : 'Create Product'}
           </Button>
         </div>

@@ -269,4 +269,52 @@ describe('ROCKS SHOP Backend & Database Engine Tests', () => {
     }
     assert.equal(discount, 200, '10% discount on 2000 BDT must equal 200 BDT');
   });
+
+  test('7. Product with no variants, images, tags, sizes, colors, or status fields is normalized and never crashes getProducts/search/edit', () => {
+    const rawId = `prod-bare-${Date.now()}`;
+    // Inject an un-normalized legacy/imported product object directly with missing variants, images, tags, etc.
+    const bareProduct: any = {
+      id: rawId,
+      name: 'Legacy Imported Tee Without Arrays',
+      basePrice: 990,
+      // Intentionally omitting variants, images, tags, availableSizes, availableColors, categoryId, status, sku, slug
+    };
+
+    (db as any).data.products.unshift(bareProduct);
+
+    try {
+      // 1. Search by ID (exact call made by AdminProductEditPage) must not throw TypeError on p.tags.some
+      const searchById = db.getProducts({ search: rawId, isPublicStore: false });
+      assert.ok(searchById.products.length >= 1, 'Search by ID must return the product without crashing');
+      const matched = searchById.products.find((p) => p.id === rawId);
+      assert.ok(matched, 'Bare product must be found by ID search');
+      assert.ok(Array.isArray(matched.variants), 'variants must be normalized to an array');
+      assert.equal(matched.variants.length, 0, 'missing variants must default to []');
+      assert.ok(Array.isArray(matched.images), 'images must be normalized to an array');
+      assert.equal(matched.images.length, 0, 'missing images must default to []');
+      assert.ok(Array.isArray(matched.tags), 'tags must be normalized to an array');
+      assert.equal(matched.tags.length, 0, 'missing tags must default to []');
+      assert.ok(Array.isArray(matched.availableSizes), 'availableSizes must be normalized to an array');
+      assert.ok(Array.isArray(matched.availableColors), 'availableColors must be normalized to an array');
+      assert.equal(matched.status, 'active', 'missing status must default to active');
+      assert.ok(matched.categoryId, 'missing categoryId must receive a default');
+
+      // 2. Search by keyword across all products (including the bare product) must not throw
+      const searchByKeyword = db.getProducts({ search: 'nonexistent-tag-query-xyz', isPublicStore: false });
+      assert.equal(searchByKeyword.total, 0, 'Search across products with missing tags must not crash');
+
+      // 3. Category & status filtering must not throw
+      const filteredByCat = db.getProducts({ category: 'drop-shoulder', status: 'active' });
+      assert.ok(Array.isArray(filteredByCat.products), 'Category filter must succeed');
+
+      // 4. Direct lookup by ID (used by GET /api/products/admin/:id) must return normalized product
+      const byId = db.getProductById(rawId);
+      assert.ok(byId, 'getProductById must find the bare product');
+      assert.deepEqual(byId.variants, []);
+      assert.deepEqual(byId.images, []);
+      assert.deepEqual(byId.tags, []);
+    } finally {
+      db.deleteProduct(rawId);
+    }
+  });
 });

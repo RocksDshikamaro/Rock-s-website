@@ -22,7 +22,15 @@ async function parseJsonOrRedirect(res: Response) {
       window.location.href = '/admin/login';
     }
   }
-  return res.json();
+  const text = await res.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return {
+      success: false,
+      error: `Server error (${res.status}): ${text.slice(0, 140) || res.statusText || 'Unexpected response'}`,
+    };
+  }
 }
 
 export class AdminService {
@@ -73,8 +81,21 @@ export class AdminService {
       headers: getAuthHeaders(),
     });
     const data = await parseJsonOrRedirect(res);
-    if (!res.ok) throw new Error(data.error || 'Failed to load products');
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to load products');
+    }
     return data;
+  }
+
+  static async getProductById(id: string): Promise<DbProduct> {
+    const res = await fetch(`${API_BASE}/products/admin/${encodeURIComponent(id)}`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false || !data.product) {
+      throw new Error(data.error || `Failed to load product (${res.status})`);
+    }
+    return data.product as DbProduct;
   }
 
   static async createProduct(productData: Partial<DbProduct>) {
@@ -84,18 +105,22 @@ export class AdminService {
       body: JSON.stringify(productData),
     });
     const data = await parseJsonOrRedirect(res);
-    if (!res.ok) throw new Error(data.error || 'Failed to create product');
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to create product');
+    }
     return data.product;
   }
 
   static async updateProduct(id: string, updates: Partial<DbProduct>) {
-    const res = await fetch(`${API_BASE}/products/admin/${id}`, {
+    const res = await fetch(`${API_BASE}/products/admin/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
     const data = await parseJsonOrRedirect(res);
-    if (!res.ok) throw new Error(data.error || 'Failed to update product');
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to update product');
+    }
     return data.product;
   }
 
@@ -105,7 +130,9 @@ export class AdminService {
       headers: getAuthHeaders(),
     });
     const data = await parseJsonOrRedirect(res);
-    if (!res.ok) throw new Error(data.error || 'Failed to delete product');
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to delete product');
+    }
     return data;
   }
 

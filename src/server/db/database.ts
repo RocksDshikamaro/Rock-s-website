@@ -17,10 +17,271 @@ import {
   DbOrder,
   DbPaymentRecord,
   DbProduct,
+  DbProductImage,
+  DbProductVariant,
   DbSheetImportHistoryItem,
   DbStoreSettings,
 } from './types';
 import { FirestoreSyncService } from '../services/firestoreSyncService';
+
+export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
+  const target: any = raw && typeof raw === 'object' ? raw : {};
+  const now = new Date().toISOString();
+
+  const rawId =
+    typeof target.id === 'string' && target.id.trim()
+      ? target.id.trim()
+      : `prod-${target.slug || idx}-${Date.now()}`;
+
+  const name =
+    typeof target.name === 'string' && target.name.trim()
+      ? target.name.trim()
+      : typeof target.title === 'string' && target.title.trim()
+      ? target.title.trim()
+      : 'Untitled Product';
+
+  const rawSlug =
+    typeof target.slug === 'string' && target.slug.trim()
+      ? target.slug.trim()
+      : name
+          .toLowerCase()
+          .replace(/[^a-z0-9\s-]/g, '')
+          .replace(/\s+/g, '-')
+          .replace(/-+/g, '-')
+          .replace(/(^-|-$)/g, '');
+  const slug = rawSlug || `product-${rawId.replace(/^prod-/, '')}`;
+
+  const sku =
+    typeof target.sku === 'string' && target.sku.trim()
+      ? target.sku.trim()
+      : `RCK-${rawId.replace(/^prod-/, '').slice(-6).toUpperCase() || idx}`;
+
+  if (Array.isArray(target.images)) {
+    for (let i = target.images.length - 1; i >= 0; i--) {
+      const img = target.images[i];
+      if (!img) {
+        target.images.splice(i, 1);
+      } else if (typeof img === 'string') {
+        target.images[i] = {
+          id: `img-${rawId}-${i}`,
+          url: img,
+          alt: name,
+          isPrimary: i === 0,
+        };
+      } else if (typeof img === 'object') {
+        img.id = typeof img.id === 'string' && img.id ? img.id : `img-${rawId}-${i}`;
+        img.url = typeof img.url === 'string' ? img.url : '';
+        img.alt = typeof img.alt === 'string' && img.alt ? img.alt : name;
+        img.isPrimary = Boolean(img.isPrimary ?? i === 0);
+        if (!img.url) {
+          target.images.splice(i, 1);
+        }
+      }
+    }
+  } else {
+    target.images = [];
+  }
+
+  if (Array.isArray(target.variants)) {
+    for (let vIdx = target.variants.length - 1; vIdx >= 0; vIdx--) {
+      const v = target.variants[vIdx];
+      if (!v || typeof v !== 'object') {
+        target.variants.splice(vIdx, 1);
+        continue;
+      }
+      v.variantId =
+        typeof v.variantId === 'string' && v.variantId.trim()
+          ? v.variantId.trim()
+          : typeof v.id === 'string' && v.id.trim()
+          ? v.id.trim()
+          : `v-${rawId}-${vIdx}`;
+      v.productId =
+        typeof v.productId === 'string' && v.productId.trim() ? v.productId.trim() : rawId;
+      v.size = typeof v.size === 'string' && v.size.trim() ? v.size.trim() : 'M';
+      v.color = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
+      v.colorHex =
+        typeof v.colorHex === 'string' && v.colorHex.trim() ? v.colorHex.trim() : '#111827';
+      v.sku =
+        typeof v.sku === 'string' && v.sku.trim() ? v.sku.trim() : `${sku}-${v.size}-${vIdx}`;
+      if (
+        v.priceOverride !== undefined &&
+        v.priceOverride !== null &&
+        !isNaN(Number(v.priceOverride))
+      ) {
+        v.priceOverride = Number(v.priceOverride);
+      }
+      v.stock =
+        typeof v.stock === 'number' && !isNaN(v.stock)
+          ? Math.max(0, v.stock)
+          : Math.max(0, parseInt(String(v.stock ?? 0), 10) || 0);
+      v.reservedQuantity =
+        typeof v.reservedQuantity === 'number' && !isNaN(v.reservedQuantity)
+          ? Math.max(0, v.reservedQuantity)
+          : 0;
+      v.active = v.active !== false;
+    }
+  } else {
+    target.variants = [];
+  }
+
+  const variants: DbProductVariant[] = target.variants;
+  const images: DbProductImage[] = target.images;
+
+  const availableSizes: string[] = Array.isArray(target.availableSizes)
+    ? target.availableSizes
+        .filter((s: any) => typeof s === 'string' && s.trim())
+        .map((s: string) => s.trim())
+    : Array.isArray(target.sizes)
+    ? target.sizes
+        .filter((s: any) => typeof s === 'string' && s.trim())
+        .map((s: string) => s.trim())
+    : variants.length > 0
+    ? Array.from(new Set(variants.map((v) => v.size).filter(Boolean)))
+    : [];
+
+  const availableColors: { name: string; nameBn?: string; hex: string }[] = Array.isArray(
+    target.availableColors
+  )
+    ? target.availableColors
+        .filter((c: any) => c !== null && c !== undefined)
+        .map((c: any) =>
+          typeof c === 'string'
+            ? { name: c, hex: '#111827' }
+            : {
+                name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Standard',
+                ...(typeof c?.nameBn === 'string' && c.nameBn.trim()
+                  ? { nameBn: c.nameBn.trim() }
+                  : {}),
+                hex: typeof c?.hex === 'string' && c.hex.trim() ? c.hex.trim() : '#111827',
+              }
+        )
+    : Array.isArray(target.colors)
+    ? target.colors
+        .filter((c: any) => c !== null && c !== undefined)
+        .map((c: any) =>
+          typeof c === 'string'
+            ? { name: c, hex: '#111827' }
+            : {
+                name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Standard',
+                ...(typeof c?.nameBn === 'string' && c.nameBn.trim()
+                  ? { nameBn: c.nameBn.trim() }
+                  : {}),
+                hex: typeof c?.hex === 'string' && c.hex.trim() ? c.hex.trim() : '#111827',
+              }
+        )
+    : variants.length > 0
+    ? Array.from(new Set(variants.map((v) => v.color).filter(Boolean))).map((colorName) => ({
+        name: colorName,
+        hex: variants.find((v) => v.color === colorName)?.colorHex || '#111827',
+      }))
+    : [];
+
+  const tags: string[] = Array.isArray(target.tags)
+    ? target.tags
+        .filter((t: any) => typeof t === 'string' && t.trim())
+        .map((t: string) => t.trim())
+    : [];
+
+  const basePrice =
+    typeof target.basePrice === 'number' && !isNaN(target.basePrice)
+      ? Math.max(0, target.basePrice)
+      : typeof target.price === 'number' && !isNaN(target.price)
+      ? Math.max(0, target.price)
+      : Math.max(0, Number(target.basePrice ?? target.price ?? 0) || 0);
+
+  const totalStock =
+    typeof target.totalStock === 'number' && !isNaN(target.totalStock)
+      ? Math.max(0, target.totalStock)
+      : variants.length > 0
+      ? variants.reduce((acc, v) => acc + (v.stock || 0), 0)
+      : Math.max(0, Number(target.stock ?? 0) || 0);
+
+  const rawStatus = typeof target.status === 'string' ? target.status.toLowerCase().trim() : 'active';
+  const status: 'draft' | 'active' | 'archived' =
+    rawStatus === 'draft' || rawStatus === 'archived' || rawStatus === 'active'
+      ? rawStatus
+      : 'active';
+
+  const categoryId =
+    typeof target.categoryId === 'string' && target.categoryId.trim()
+      ? target.categoryId.trim()
+      : typeof target.category === 'string' && target.category.trim()
+      ? target.category.trim().startsWith('cat-')
+        ? target.category.trim()
+        : `cat-${target.category.trim()}`
+      : 'cat-drop-shoulder';
+
+  const categoryName =
+    typeof target.categoryName === 'string' && target.categoryName.trim()
+      ? target.categoryName.trim()
+      : 'Drop Shoulder T-Shirts';
+
+  const thumbnail =
+    typeof target.thumbnail === 'string' && target.thumbnail.trim()
+      ? target.thumbnail.trim()
+      : images[0]?.url || (typeof target.image === 'string' ? target.image : '');
+
+  target.id = rawId;
+  target.name = name;
+  target.nameBn = typeof target.nameBn === 'string' ? target.nameBn : '';
+  target.slug = slug;
+  target.shortDescription = typeof target.shortDescription === 'string' ? target.shortDescription : '';
+  target.description = typeof target.description === 'string' ? target.description : '';
+  target.descriptionBn = typeof target.descriptionBn === 'string' ? target.descriptionBn : '';
+  target.categoryId = categoryId;
+  target.categoryName = categoryName;
+  target.brand = typeof target.brand === 'string' && target.brand.trim() ? target.brand.trim() : "ROCK'S";
+  target.sku = sku;
+  target.basePrice = basePrice;
+  if (
+    target.compareAtPrice !== undefined &&
+    target.compareAtPrice !== null &&
+    !isNaN(Number(target.compareAtPrice))
+  ) {
+    target.compareAtPrice = Number(target.compareAtPrice);
+  }
+  if (
+    target.costPrice !== undefined &&
+    target.costPrice !== null &&
+    !isNaN(Number(target.costPrice))
+  ) {
+    target.costPrice = Number(target.costPrice);
+  }
+  target.currency = 'BDT';
+  target.images = images;
+  target.thumbnail = thumbnail;
+  target.availableSizes = availableSizes;
+  target.availableColors = availableColors;
+  target.variants = variants;
+  target.totalStock = totalStock;
+  target.lowStockThreshold =
+    typeof target.lowStockThreshold === 'number' && !isNaN(target.lowStockThreshold)
+      ? Math.max(0, target.lowStockThreshold)
+      : 5;
+  target.tags = tags;
+  target.featured = Boolean(target.featured);
+  target.bestseller = Boolean(target.bestseller ?? target.isBestSeller);
+  target.newArrival =
+    target.newArrival !== undefined ? Boolean(target.newArrival) : Boolean(target.isNewArrival);
+  target.status = status;
+  target.advanceAmount =
+    typeof target.advanceAmount === 'number' && !isNaN(target.advanceAmount)
+      ? Math.max(0, target.advanceAmount)
+      : Math.max(0, Number(target.advanceAmount) || 0);
+  target.fabric = typeof target.fabric === 'string' ? target.fabric : '100% Combed Compact Cotton';
+  target.gsm =
+    target.gsm !== undefined && target.gsm !== null && !isNaN(Number(target.gsm))
+      ? Number(target.gsm)
+      : 240;
+  target.fitType =
+    typeof target.fitType === 'string' && target.fitType.trim() ? target.fitType : 'Drop Shoulder';
+  target.seoTitle = typeof target.seoTitle === 'string' ? target.seoTitle : '';
+  target.seoDescription = typeof target.seoDescription === 'string' ? target.seoDescription : '';
+  target.createdAt = typeof target.createdAt === 'string' && target.createdAt ? target.createdAt : now;
+  target.updatedAt = typeof target.updatedAt === 'string' && target.updatedAt ? target.updatedAt : now;
+
+  return target as DbProduct;
+}
 
 interface StoreData {
   adminUsers: AdminUser[];
@@ -61,12 +322,10 @@ class RocksDatabase {
         this.data = JSON.parse(raw);
         let updated = false;
         if (Array.isArray(this.data.products)) {
-          this.data.products.forEach((p, idx) => {
-            if (!p.id) {
-              p.id = `prod-${p.slug || idx}-${Date.now()}`;
-              updated = true;
-            }
-          });
+          this.data.products = this.data.products
+            .filter(Boolean)
+            .map((p, idx) => normalizeProduct(p, idx));
+          updated = true;
         }
         if (Array.isArray(this.data.auditLogs)) {
           const seenIds = new Set<string>();
@@ -125,7 +384,7 @@ class RocksDatabase {
           updated = true;
         }
         if (!Array.isArray(this.data.products)) {
-          this.data.products = getInitialSeedData().products;
+          this.data.products = getInitialSeedData().products.map((p, idx) => normalizeProduct(p, idx));
           updated = true;
         }
         if (!Array.isArray(this.data.coupons)) {
@@ -137,12 +396,14 @@ class RocksDatabase {
         this.isLoaded = true;
       } else {
         this.data = getInitialSeedData();
+        this.data.products = this.data.products.map((p, idx) => normalizeProduct(p, idx));
         this.saveSync();
         this.isLoaded = true;
       }
     } catch (err) {
       console.error('Database initialization error, using memory seed:', err);
       this.data = getInitialSeedData();
+      this.data.products = this.data.products.map((p, idx) => normalizeProduct(p, idx));
       this.isLoaded = true;
     }
   }
@@ -186,10 +447,15 @@ class RocksDatabase {
           }
         }
 
-        // 2. Products: load from Firestore if non-empty; only seed if Firestore is empty
+        // 2. Products: load from Firestore if non-empty and normalize every product; only seed if Firestore is empty
         if (cloud.products.length > 0) {
-          this.data.products = cloud.products;
+          this.data.products = cloud.products
+            .filter(Boolean)
+            .map((p, idx) => normalizeProduct(p, idx));
         } else if (this.data.products.length > 0) {
+          this.data.products = this.data.products
+            .filter(Boolean)
+            .map((p, idx) => normalizeProduct(p, idx));
           await FirestoreSyncService.syncAllProducts(this.data.products);
         }
 
@@ -340,21 +606,23 @@ class RocksDatabase {
     offset?: number;
     isPublicStore?: boolean;
   }): { products: DbProduct[]; total: number } {
-    let list = [...this.data.products];
+    let list = (Array.isArray(this.data.products) ? this.data.products : [])
+      .filter(Boolean)
+      .map((p, idx) => normalizeProduct(p, idx));
 
     // For public storefront, treat missing status or 'active' as active
     if (params?.isPublicStore) {
-      list = list.filter((p) => !p.status || p.status.toLowerCase() === 'active');
+      list = list.filter((p) => !p.status || String(p.status).toLowerCase() === 'active');
     } else if (params?.status && params.status !== 'all') {
-      list = list.filter((p) => p.status === params.status);
+      list = list.filter((p) => (p.status || 'active') === params.status);
     }
 
     if (params?.category && params.category !== 'all') {
-      const catNorm = params.category.toLowerCase().replace(/^cat-/, '').trim();
+      const catNorm = String(params.category).toLowerCase().replace(/^cat-/, '').trim();
       list = list.filter((p) => {
-        const pCatId = (p.categoryId || '').toLowerCase().replace(/^cat-/, '').trim();
-        const pCatName = (p.categoryName || '').toLowerCase();
-        const pSlug = (p.slug || '').toLowerCase();
+        const pCatId = String(p.categoryId || '').toLowerCase().replace(/^cat-/, '').trim();
+        const pCatName = String(p.categoryName || '').toLowerCase();
+        const pSlug = String(p.slug || '').toLowerCase();
         return (
           p.categoryId === params.category ||
           pCatId === catNorm ||
@@ -371,25 +639,35 @@ class RocksDatabase {
 
     if (params?.search && params.search.trim()) {
       const q = params.search.toLowerCase().trim();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q) ||
-          (p.nameBn && p.nameBn.includes(q)) ||
-          p.tags.some((t) => t.toLowerCase().includes(q))
-      );
+      list = list.filter((p) => {
+        const idStr = String(p.id || '').toLowerCase();
+        const nameStr = String(p.name || '').toLowerCase();
+        const skuStr = String(p.sku || '').toLowerCase();
+        const slugStr = String(p.slug || '').toLowerCase();
+        const nameBnStr = String(p.nameBn || '');
+        const tags = Array.isArray(p.tags) ? p.tags : [];
+        return (
+          idStr === q ||
+          idStr.includes(q) ||
+          nameStr.includes(q) ||
+          skuStr.includes(q) ||
+          slugStr.includes(q) ||
+          (nameBnStr && nameBnStr.includes(q)) ||
+          tags.some((t) => typeof t === 'string' && t.toLowerCase().includes(q))
+        );
+      });
     }
 
-    if (params?.featured) list = list.filter((p) => p.featured);
-    if (params?.bestseller) list = list.filter((p) => p.bestseller);
-    if (params?.newArrival) list = list.filter((p) => p.newArrival);
+    if (params?.featured) list = list.filter((p) => Boolean(p.featured));
+    if (params?.bestseller) list = list.filter((p) => Boolean(p.bestseller));
+    if (params?.newArrival) list = list.filter((p) => Boolean(p.newArrival));
 
     // Sorting
-    if (params?.sort === 'price-asc') list.sort((a, b) => a.basePrice - b.basePrice);
-    else if (params?.sort === 'price-desc') list.sort((a, b) => b.basePrice - a.basePrice);
-    else if (params?.sort === 'name') list.sort((a, b) => a.name.localeCompare(b.name));
-    else if (params?.sort === 'stock-asc') list.sort((a, b) => a.totalStock - b.totalStock);
-    else list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    if (params?.sort === 'price-asc') list.sort((a, b) => (a.basePrice || 0) - (b.basePrice || 0));
+    else if (params?.sort === 'price-desc') list.sort((a, b) => (b.basePrice || 0) - (a.basePrice || 0));
+    else if (params?.sort === 'name') list.sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+    else if (params?.sort === 'stock-asc') list.sort((a, b) => (a.totalStock || 0) - (b.totalStock || 0));
+    else list.sort((a, b) => (new Date(b.createdAt || 0).getTime() || 0) - (new Date(a.createdAt || 0).getTime() || 0));
 
     const total = list.length;
     if (params?.offset !== undefined && params?.limit !== undefined) {
@@ -414,17 +692,18 @@ class RocksDatabase {
     // 1. Direct exact or lowercase match
     let found = this.data.products.find(
       (p) =>
-        p.id === clean ||
-        p.id === decoded ||
-        p.id?.toLowerCase() === lower ||
-        p.id?.toLowerCase() === decodedLower ||
-        (p.slug && (p.slug === clean || p.slug === decoded || p.slug.toLowerCase() === lower || p.slug.toLowerCase() === decodedLower)) ||
-        (p.sku && (p.sku.toLowerCase() === lower || p.sku.toLowerCase() === decodedLower)) ||
-        (p.name && (p.name.toLowerCase() === lower || p.name.toLowerCase() === decodedLower)) ||
-        (p.nameBn && (p.nameBn.trim() === clean || p.nameBn.trim() === decoded))
+        p &&
+        (p.id === clean ||
+          p.id === decoded ||
+          p.id?.toLowerCase() === lower ||
+          p.id?.toLowerCase() === decodedLower ||
+          (p.slug && (p.slug === clean || p.slug === decoded || p.slug.toLowerCase() === lower || p.slug.toLowerCase() === decodedLower)) ||
+          (p.sku && (p.sku.toLowerCase() === lower || p.sku.toLowerCase() === decodedLower)) ||
+          (p.name && (p.name.toLowerCase() === lower || p.name.toLowerCase() === decodedLower)) ||
+          (p.nameBn && (p.nameBn.trim() === clean || p.nameBn.trim() === decoded)))
     );
 
-    if (found) return found;
+    if (found) return normalizeProduct(found);
 
     // 2. Resilient partial / fuzzy match (requiring meaningful min-lengths to avoid matching empty strings)
     const strippedClean = clean.replace(/^prod-/, '');
@@ -433,10 +712,10 @@ class RocksDatabase {
     const decodedAlpha = decodedLower.replace(/[^a-z0-9]/g, '');
 
     found = this.data.products.find((p) => {
-      const pId = (p.id || '').replace(/^prod-/, '');
-      const pSlug = (p.slug || '').toLowerCase();
-      const pName = (p.name || '').toLowerCase();
-      const pSku = (p.sku || '').toLowerCase();
+      if (!p) return false;
+      const pId = String(p.id || '').replace(/^prod-/, '');
+      const pSlug = String(p.slug || '').toLowerCase();
+      const pName = String(p.name || '').toLowerCase();
       const pSlugAlpha = pSlug.replace(/[^a-z0-9]/g, '');
       const pNameAlpha = pName.replace(/[^a-z0-9]/g, '');
 
@@ -461,14 +740,17 @@ class RocksDatabase {
       return false;
     });
 
-    return found;
+    return found ? normalizeProduct(found) : undefined;
   }
 
   public getProductById(id: string): DbProduct | undefined {
     if (!id) return undefined;
     const clean = id.trim();
     const lower = clean.toLowerCase();
-    return this.data.products.find((p) => p.id === clean || p.id?.toLowerCase() === lower);
+    const idx = this.data.products.findIndex((p) => p && (p.id === clean || p.id?.toLowerCase() === lower));
+    if (idx === -1) return undefined;
+    this.data.products[idx] = normalizeProduct(this.data.products[idx], idx);
+    return this.data.products[idx];
   }
 
   public getProductBySlug(slug: string): DbProduct | undefined {
@@ -478,45 +760,52 @@ class RocksDatabase {
   public getProductBySku(sku: string): DbProduct | undefined {
     if (!sku) return undefined;
     const clean = sku.trim().toLowerCase();
-    return this.data.products.find((p) => p.sku && p.sku.toLowerCase() === clean);
+    const idx = this.data.products.findIndex((p) => p?.sku && p.sku.toLowerCase() === clean);
+    if (idx === -1) return undefined;
+    this.data.products[idx] = normalizeProduct(this.data.products[idx], idx);
+    return this.data.products[idx];
   }
 
   public createProduct(product: DbProduct): DbProduct {
-    // Ensure slug is never empty or invalid
-    if (!product.slug || product.slug.trim() === '') {
-      product.slug = `product-${product.id ? product.id.replace('prod-', '') : Date.now()}`;
-    }
-    this.data.products.unshift(product);
+    const normalized = normalizeProduct(product);
+    this.data.products.unshift(normalized);
     this.saveSync();
-    FirestoreSyncService.syncProduct(product).catch(() => {});
-    return product;
+    FirestoreSyncService.syncProduct(normalized).catch(() => {});
+    return normalized;
   }
 
   public updateProduct(id: string, updates: Partial<DbProduct>): DbProduct | null {
-    const idx = this.data.products.findIndex((p) => p.id === id);
+    const idx = this.data.products.findIndex((p) => p && p.id === id);
     if (idx === -1) return null;
 
+    const current = normalizeProduct(this.data.products[idx], idx);
+
     // Recalculate totalStock if variants changed
-    let totalStock = updates.totalStock ?? this.data.products[idx].totalStock;
-    if (updates.variants) {
-      totalStock = updates.variants.reduce((acc, v) => acc + (v.stock || 0), 0);
+    let totalStock = updates.totalStock ?? current.totalStock;
+    if (Array.isArray(updates.variants) && updates.variants.length > 0) {
+      totalStock = updates.variants.reduce((acc, v) => acc + (Number(v?.stock) || 0), 0);
     }
 
-    this.data.products[idx] = {
-      ...this.data.products[idx],
-      ...updates,
-      totalStock,
-      updatedAt: new Date().toISOString(),
-    };
+    const merged = normalizeProduct(
+      {
+        ...current,
+        ...updates,
+        id: current.id,
+        totalStock,
+        updatedAt: new Date().toISOString(),
+      },
+      idx
+    );
 
+    this.data.products[idx] = merged;
     this.saveSync();
-    FirestoreSyncService.syncProduct(this.data.products[idx]).catch(() => {});
-    return this.data.products[idx];
+    FirestoreSyncService.syncProduct(merged).catch(() => {});
+    return merged;
   }
 
   public deleteProduct(id: string): boolean {
     const initialLen = this.data.products.length;
-    this.data.products = this.data.products.filter((p) => p.id !== id);
+    this.data.products = this.data.products.filter((p) => p && p.id !== id);
     if (this.data.products.length !== initialLen) {
       this.saveSync();
       FirestoreSyncService.deleteProduct(id).catch(() => {});
@@ -536,7 +825,8 @@ class RocksDatabase {
     const product = this.getProductById(productId);
     if (!product) return { success: false, error: 'Product not found' };
 
-    const variant = product.variants.find((v) => v.variantId === variantId);
+    const variants = Array.isArray(product.variants) ? product.variants : [];
+    const variant = variants.find((v) => v.variantId === variantId);
     if (!variant) return { success: false, error: 'Variant not found' };
 
     const currentStock = variant.stock || 0;
@@ -546,7 +836,7 @@ class RocksDatabase {
     }
 
     variant.stock = nextStock;
-    product.totalStock = product.variants.reduce((acc, v) => acc + (v.stock || 0), 0);
+    product.totalStock = variants.reduce((acc, v) => acc + (v.stock || 0), 0);
     product.updatedAt = new Date().toISOString();
 
     // Log the inventory audit event
@@ -700,22 +990,23 @@ class RocksDatabase {
 
       const itemSize = (item.size || '').toLowerCase().trim();
       const itemColor = (item.color || '').toLowerCase().trim();
+      const variants = Array.isArray(product.variants) ? product.variants : [];
 
       const variant =
-        product.variants.find(
+        variants.find(
           (v) =>
-            v.size.toLowerCase().trim() === itemSize &&
-            (v.color.toLowerCase().trim() === itemColor || !itemColor || itemColor === 'standard')
+            (v.size || '').toLowerCase().trim() === itemSize &&
+            ((v.color || '').toLowerCase().trim() === itemColor || !itemColor || itemColor === 'standard')
         ) ||
-        product.variants.find((v) => v.size.toLowerCase().trim() === itemSize) ||
-        product.variants[0];
+        variants.find((v) => (v.size || '').toLowerCase().trim() === itemSize) ||
+        variants[0];
 
       if (!variant) {
-        if (product.totalStock < item.quantity) {
+        if ((product.totalStock || 0) < item.quantity) {
           return { success: false, error: `Insufficient stock for ${item.productName || product.name}.` };
         }
       } else if (variant.stock < item.quantity) {
-        if (product.totalStock >= item.quantity) {
+        if ((product.totalStock || 0) >= item.quantity) {
           variant.stock = Math.max(variant.stock, item.quantity);
         } else {
           return {
@@ -738,23 +1029,24 @@ class RocksDatabase {
 
       const itemSize = (item.size || '').toLowerCase().trim();
       const itemColor = (item.color || '').toLowerCase().trim();
+      const variants = Array.isArray(product.variants) ? product.variants : [];
 
       const variant =
-        product.variants.find(
+        variants.find(
           (v) =>
-            v.size.toLowerCase().trim() === itemSize &&
-            (v.color.toLowerCase().trim() === itemColor || !itemColor || itemColor === 'standard')
+            (v.size || '').toLowerCase().trim() === itemSize &&
+            ((v.color || '').toLowerCase().trim() === itemColor || !itemColor || itemColor === 'standard')
         ) ||
-        product.variants.find((v) => v.size.toLowerCase().trim() === itemSize) ||
-        product.variants[0];
+        variants.find((v) => (v.size || '').toLowerCase().trim() === itemSize) ||
+        variants[0];
 
       if (variant) {
         variant.stock = Math.max(0, variant.stock - item.quantity);
       }
       product.totalStock =
-        product.variants.length > 0
-          ? product.variants.reduce((acc, v) => acc + (v.stock || 0), 0)
-          : Math.max(0, product.totalStock - item.quantity);
+        variants.length > 0
+          ? variants.reduce((acc, v) => acc + (v.stock || 0), 0)
+          : Math.max(0, (product.totalStock || 0) - item.quantity);
       product.updatedAt = new Date().toISOString();
       FirestoreSyncService.syncProduct(product).catch(() => {});
     }
@@ -901,12 +1193,13 @@ class RocksDatabase {
       for (const item of order.items) {
         const product = this.getProductById(item.productId);
         if (product) {
+          const variants = Array.isArray(product.variants) ? product.variants : [];
           const variant =
-            product.variants.find((v) => v.size === item.size && v.color === item.color) ||
-            product.variants.find((v) => v.size === item.size);
+            variants.find((v) => v.size === item.size && v.color === item.color) ||
+            variants.find((v) => v.size === item.size);
           if (variant) {
             variant.stock += item.quantity;
-            product.totalStock = product.variants.reduce((acc, v) => acc + (v.stock || 0), 0);
+            product.totalStock = variants.reduce((acc, v) => acc + (v.stock || 0), 0);
             FirestoreSyncService.syncProduct(product).catch(() => {});
           }
         }
@@ -1345,21 +1638,24 @@ class RocksDatabase {
     const now = new Date().toISOString();
 
     if (existingIndex !== -1) {
-      const existing = this.data.products[existingIndex];
-      const updated: DbProduct = {
-        ...existing,
-        ...productData,
-        id: existing.id, // Preserve original ID
-        sku: productData.sku || existing.sku,
-        updatedAt: now,
-      };
+      const existing = normalizeProduct(this.data.products[existingIndex], existingIndex);
+      const updated = normalizeProduct(
+        {
+          ...existing,
+          ...productData,
+          id: existing.id, // Preserve original ID
+          sku: productData.sku || existing.sku,
+          updatedAt: now,
+        },
+        existingIndex
+      );
       this.data.products[existingIndex] = updated;
       this.saveSync();
       FirestoreSyncService.syncProduct(updated).catch(() => {});
       return { action: 'updated', product: updated };
     } else {
       const id = productData.id || `prod-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-      const created: DbProduct = {
+      const created = normalizeProduct({
         id,
         name: productData.name,
         nameBn: productData.nameBn || productData.name,
@@ -1374,23 +1670,23 @@ class RocksDatabase {
         compareAtPrice: productData.compareAtPrice,
         costPrice: productData.costPrice || 600,
         currency: 'BDT',
-        images: productData.images || [],
+        images: Array.isArray(productData.images) ? productData.images : [],
         thumbnail: productData.thumbnail || 'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800',
-        availableSizes: (productData.availableSizes && productData.availableSizes.length > 0)
+        availableSizes: (Array.isArray(productData.availableSizes) && productData.availableSizes.length > 0)
           ? productData.availableSizes
           : (Array.isArray((productData as any).sizes) && (productData as any).sizes.length > 0)
             ? (productData as any).sizes
-            : (productData.variants && productData.variants.length > 0)
+            : (Array.isArray(productData.variants) && productData.variants.length > 0)
               ? Array.from(new Set(productData.variants.map((v) => v.size)))
               : ['M', 'L', 'XL'],
-        availableColors: (productData.availableColors && productData.availableColors.length > 0)
+        availableColors: (Array.isArray(productData.availableColors) && productData.availableColors.length > 0)
           ? productData.availableColors
           : (Array.isArray((productData as any).colors) && (productData as any).colors.length > 0)
             ? (productData as any).colors
-            : (productData.variants && productData.variants.length > 0)
+            : (Array.isArray(productData.variants) && productData.variants.length > 0)
               ? Array.from(new Set(productData.variants.map((v) => v.color))).map((c) => ({ name: c, hex: '#111827' }))
               : [{ name: 'Black', hex: '#111827' }],
-        variants: (productData.variants && productData.variants.length > 0)
+        variants: (Array.isArray(productData.variants) && productData.variants.length > 0)
           ? productData.variants
           : ['M', 'L', 'XL'].map((s) => ({
               variantId: `v-${productData.sku || 'sku'}-${s.toLowerCase()}`,
@@ -1405,7 +1701,7 @@ class RocksDatabase {
             })),
         totalStock: productData.totalStock || 25,
         lowStockThreshold: productData.lowStockThreshold || 5,
-        tags: productData.tags || ['streetwear'],
+        tags: Array.isArray(productData.tags) ? productData.tags : ['streetwear'],
         featured: Boolean(productData.featured),
         bestseller: Boolean(productData.bestseller),
         newArrival: productData.newArrival !== undefined ? Boolean(productData.newArrival) : true,
@@ -1418,7 +1714,7 @@ class RocksDatabase {
         seoDescription: productData.seoDescription,
         createdAt: now,
         updatedAt: now,
-      };
+      });
       this.data.products.unshift(created);
       this.saveSync();
       FirestoreSyncService.syncProduct(created).catch(() => {});

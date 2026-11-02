@@ -302,12 +302,65 @@ export class FirestoreSyncService {
         db.collection('auditLogs').get(),
       ]);
 
-      const products: DbProduct[] = productsSnap.docs.map((doc) => {
-        const data = doc.data() as DbProduct;
+      const products: DbProduct[] = productsSnap.docs.map((doc, idx) => {
+        const data = (doc.data() || {}) as Record<string, any>;
+        const id = data.id || doc.id || `prod-${idx}`;
+        const name = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'Untitled Product';
+        const images = Array.isArray(data.images) ? data.images : [];
+        const variants = Array.isArray(data.variants) ? data.variants : [];
+        const availableSizes = Array.isArray(data.availableSizes)
+          ? data.availableSizes
+          : Array.isArray(data.sizes)
+          ? data.sizes
+          : [];
+        const availableColors = Array.isArray(data.availableColors)
+          ? data.availableColors
+          : Array.isArray(data.colors)
+          ? data.colors
+          : [];
+        const tags = Array.isArray(data.tags) ? data.tags : [];
+        const rawStatus = typeof data.status === 'string' ? data.status.toLowerCase().trim() : 'active';
+        const status: 'draft' | 'active' | 'archived' =
+          rawStatus === 'draft' || rawStatus === 'archived' || rawStatus === 'active'
+            ? rawStatus
+            : 'active';
+
         return {
           ...data,
-          id: data.id || doc.id,
-        };
+          id,
+          name,
+          nameBn: typeof data.nameBn === 'string' ? data.nameBn : '',
+          slug: typeof data.slug === 'string' && data.slug.trim() ? data.slug.trim() : `product-${id.replace(/^prod-/, '')}`,
+          sku: typeof data.sku === 'string' && data.sku.trim() ? data.sku.trim() : `RCK-${id.slice(-6).toUpperCase()}`,
+          basePrice: typeof data.basePrice === 'number' ? data.basePrice : Number(data.basePrice ?? data.price ?? 0) || 0,
+          categoryId: typeof data.categoryId === 'string' && data.categoryId.trim() ? data.categoryId.trim() : 'cat-drop-shoulder',
+          categoryName: typeof data.categoryName === 'string' && data.categoryName.trim() ? data.categoryName.trim() : 'Drop Shoulder T-Shirts',
+          brand: typeof data.brand === 'string' && data.brand.trim() ? data.brand.trim() : "ROCK'S",
+          currency: 'BDT',
+          shortDescription: typeof data.shortDescription === 'string' ? data.shortDescription : '',
+          description: typeof data.description === 'string' ? data.description : '',
+          descriptionBn: typeof data.descriptionBn === 'string' ? data.descriptionBn : '',
+          images,
+          thumbnail: typeof data.thumbnail === 'string' && data.thumbnail.trim() ? data.thumbnail.trim() : (images[0]?.url || ''),
+          availableSizes,
+          availableColors,
+          variants,
+          totalStock: typeof data.totalStock === 'number' ? data.totalStock : Number(data.totalStock ?? 0) || 0,
+          lowStockThreshold: typeof data.lowStockThreshold === 'number' ? data.lowStockThreshold : 5,
+          tags,
+          featured: Boolean(data.featured),
+          bestseller: Boolean(data.bestseller),
+          newArrival: Boolean(data.newArrival),
+          status,
+          advanceAmount: typeof data.advanceAmount === 'number' ? data.advanceAmount : Number(data.advanceAmount) || 0,
+          fabric: typeof data.fabric === 'string' ? data.fabric : '100% Combed Compact Cotton',
+          gsm: typeof data.gsm === 'number' ? data.gsm : 240,
+          fitType: typeof data.fitType === 'string' ? data.fitType : 'Drop Shoulder',
+          seoTitle: typeof data.seoTitle === 'string' ? data.seoTitle : '',
+          seoDescription: typeof data.seoDescription === 'string' ? data.seoDescription : '',
+          createdAt: typeof data.createdAt === 'string' && data.createdAt ? data.createdAt : new Date().toISOString(),
+          updatedAt: typeof data.updatedAt === 'string' && data.updatedAt ? data.updatedAt : new Date().toISOString(),
+        } as DbProduct;
       });
 
       const categories: DbCategory[] = categoriesSnap.docs.map((doc) => {

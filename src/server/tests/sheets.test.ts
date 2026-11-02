@@ -151,5 +151,10 @@ describe('ROCKS SHOP — Google Sheets Product Import & Auto-Organization Tests'
     assert.ok(history.length > 0);
     const latest = history[0];
     assert.equal(latest.adminName, 'Test Automation');
+
+    // Clean up test product from DB and Firestore
+    if (saved?.id) {
+      db.deleteProduct(saved.id);
+    }
   });
 });

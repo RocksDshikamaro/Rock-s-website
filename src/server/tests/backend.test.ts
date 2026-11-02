@@ -317,4 +317,159 @@ describe('ROCKS SHOP Backend & Database Engine Tests', () => {
       db.deleteProduct(rawId);
     }
   });
+
+  test('8. Product with two colors in variants derives two color swatches and per-color sizes (Itachi hoodie scenario)', async () => {
+    const { formatProduct } = await import('../../services/productService');
+    const testId = `prod-two-colors-${Date.now()}`;
+
+    // Simulate the Itachi hoodie bug: availableColors has only 1 color ("Onyx Black") and availableSizes has only ['M', 'L', 'XL'],
+    // while active variants have TWO colors ("Midnight Charcoal" #1E293B and "Onyx Black" #111827) and sizes M, L, XL, XXL.
+    const created = db.createProduct({
+      id: testId,
+      name: 'ITACHI Oversized Hoodie Test',
+      slug: `itachi-oversized-hoodie-${Date.now()}`,
+      sku: `RCK-ITA-${Date.now()}`,
+      categoryId: 'cat-hoodies',
+      categoryName: 'Hoodies & Sweatshirts',
+      brand: "ROCK'S",
+      basePrice: 2350,
+      currency: 'BDT',
+      description: 'Heavyweight anime streetwear hoodie',
+      images: [{ id: 'img-1', url: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?w=800', alt: 'Itachi Hoodie', isPrimary: true }],
+      thumbnail: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?w=800',
+      // Stale/incomplete lists that previously caused only 1 swatch to appear:
+      availableColors: [{ name: 'Onyx Black', hex: '#111827' }],
+      availableSizes: ['M', 'L', 'XL'],
+      variants: [
+        { variantId: 'v-mc-m', productId: testId, size: 'M', color: 'Midnight Charcoal', colorHex: '#1E293B', sku: 'ITA-MC-M', stock: 15, reservedQuantity: 0, active: true },
+        { variantId: 'v-mc-l', productId: testId, size: 'L', color: 'Midnight Charcoal', colorHex: '#1E293B', sku: 'ITA-MC-L', stock: 15, reservedQuantity: 0, active: true },
+        { variantId: 'v-mc-xl', productId: testId, size: 'XL', color: 'Midnight Charcoal', colorHex: '#1E293B', sku: 'ITA-MC-XL', stock: 15, reservedQuantity: 0, active: true },
+        { variantId: 'v-ob-m', productId: testId, size: 'M', color: 'Onyx Black', colorHex: '#111827', sku: 'ITA-OB-M', stock: 15, reservedQuantity: 0, active: true },
+        { variantId: 'v-ob-l', productId: testId, size: 'L', color: 'Onyx Black', colorHex: '#111827', sku: 'ITA-OB-L', stock: 15, reservedQuantity: 0, active: true },
+        { variantId: 'v-ob-xl', productId: testId, size: 'XL', color: 'Onyx Black', colorHex: '#111827', sku: 'ITA-OB-XL', stock: 15, reservedQuantity: 0, active: true },
+        { variantId: 'v-ob-xxl', productId: testId, size: 'XXL', color: 'Onyx Black', colorHex: '#111827', sku: 'ITA-OB-XXL', stock: 15, reservedQuantity: 0, active: true },
+      ],
+      totalStock: 105,
+      lowStockThreshold: 5,
+      tags: ['hoodie', 'anime'],
+      featured: true,
+      bestseller: true,
+      newArrival: true,
+      status: 'active',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    try {
+      // Backend normalization must rebuild availableColors and availableSizes from variants
+      assert.equal(created.availableColors.length, 2, 'Backend must rebuild 2 colors from active variants');
+      assert.deepEqual(
+        created.availableColors.map((c) => ({ name: c.name, hex: c.hex })),
+        [
+          { name: 'Midnight Charcoal', hex: '#1E293B' },
+          { name: 'Onyx Black', hex: '#111827' },
+        ]
+      );
+      assert.deepEqual(created.availableSizes, ['M', 'L', 'XL', 'XXL']);
+
+      // Storefront formatProduct must also derive two swatches even if given a raw object with stale availableColors
+      const storefrontProduct = formatProduct({
+        ...created,
+        colors: [{ name: 'Onyx Black', hex: '#111827' }],
+        availableColors: [{ name: 'Onyx Black', hex: '#111827' }],
+        sizes: ['M'],
+        availableSizes: ['M'],
+      });
+      assert.equal(storefrontProduct.colors.length, 2, 'Storefront must derive 2 color swatches from active variants');
+      assert.deepEqual(
+        storefrontProduct.colors.map((c) => ({ name: c.name, hex: c.hex })),
+        [
+          { name: 'Midnight Charcoal', hex: '#1E293B' },
+          { name: 'Onyx Black', hex: '#111827' },
+        ]
+      );
+      assert.deepEqual(storefrontProduct.sizes, ['M', 'L', 'XL', 'XXL']);
+    } finally {
+      db.deleteProduct(testId);
+    }
+  });
+
+  test('9. Product with no variants keeps its existing colors and sizes lists; imported product with missing lists does not crash', async () => {
+    const { formatProduct } = await import('../../services/productService');
+    const noVariantsId = `prod-no-variants-${Date.now()}`;
+    const missingListsSku = `RCK-MISSING-LISTS-${Date.now()}`;
+    let importedId = '';
+
+    try {
+      // Case A: Product with no variants keeps its existing availableColors and availableSizes lists
+      const existingColors = [
+        { name: 'Clay Orange', hex: '#FF8A32' },
+        { name: 'Sky Frost', hex: '#38BDF8' },
+      ];
+      const existingSizes = ['L', 'XL'];
+
+      const savedNoVariants = db.createProduct({
+        id: noVariantsId,
+        name: 'No Variants Legacy Tee',
+        slug: `no-variants-legacy-${Date.now()}`,
+        sku: `RCK-NOVAR-${Date.now()}`,
+        categoryId: 'cat-drop-shoulder',
+        categoryName: 'Drop Shoulder T-Shirts',
+        brand: "ROCK'S",
+        basePrice: 1150,
+        currency: 'BDT',
+        description: 'Product without variants',
+        images: [],
+        thumbnail: '',
+        availableColors: existingColors,
+        availableSizes: existingSizes,
+        variants: [],
+        totalStock: 12,
+        lowStockThreshold: 5,
+        tags: [],
+        featured: false,
+        bestseller: false,
+        newArrival: false,
+        status: 'active',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+
+      assert.equal(savedNoVariants.variants.length, 0, 'Variants must remain empty');
+      assert.deepEqual(savedNoVariants.availableColors, existingColors, 'Existing availableColors must be preserved when variants is empty');
+      assert.deepEqual(savedNoVariants.availableSizes, existingSizes, 'Existing availableSizes must be preserved when variants is empty');
+
+      const formattedNoVariants = formatProduct(savedNoVariants);
+      assert.equal(formattedNoVariants.variants.length, 0, 'formatProduct must not synthesize fake variants when variants is empty');
+      assert.deepEqual(formattedNoVariants.colors, existingColors, 'Storefront formatProduct must preserve existing colors when variants is empty');
+      assert.deepEqual(formattedNoVariants.sizes, existingSizes, 'Storefront formatProduct must preserve existing sizes when variants is empty');
+
+      // Case B: Imported product with missing lists (variants, availableColors, availableSizes, colors, sizes all undefined) does not crash
+      const upserted = db.upsertProductBySku({
+        sku: missingListsSku,
+        name: 'Imported Product With Missing Lists',
+        basePrice: 1350,
+        // variants, availableColors, availableSizes, colors, sizes, images, tags all omitted
+      } as any);
+      importedId = upserted.product.id;
+
+      assert.ok(upserted.product, 'Upsert with missing lists must not crash');
+      assert.ok(Array.isArray(upserted.product.variants));
+      assert.ok(Array.isArray(upserted.product.availableColors));
+      assert.ok(Array.isArray(upserted.product.availableSizes));
+
+      const formattedImported = formatProduct({
+        id: importedId,
+        name: 'Bare Imported Product',
+        // all lists undefined
+      });
+      assert.ok(formattedImported, 'formatProduct on bare imported object must not crash');
+      assert.ok(Array.isArray(formattedImported.colors));
+      assert.ok(Array.isArray(formattedImported.sizes));
+      assert.ok(Array.isArray(formattedImported.variants));
+    } finally {
+      db.deleteProduct(noVariantsId);
+      if (importedId) db.deleteProduct(importedId);
+    }
+  });
 });

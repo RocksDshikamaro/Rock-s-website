@@ -222,12 +222,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return false;
     }
 
-    // Find variant to check available stock
-    const variant = product.variants.find(
-      (v) => v.size === size && (v.color.toLowerCase() === color.toLowerCase() || !color)
-    ) || product.variants.find((v) => v.size === size);
+    // Find exact variant for selected size & color to check available stock
+    const variants = Array.isArray(product.variants) ? product.variants : [];
+    const variant =
+      variants.length > 0
+        ? variants.find(
+            (v) =>
+              v.size === size &&
+              (!color || (v.color && v.color.toLowerCase() === color.toLowerCase()))
+          )
+        : undefined;
 
-    const availableStock = variant ? variant.stock : 10;
+    const availableStock = variants.length > 0 ? (variant ? Number(variant.stock) || 0 : 0) : 10;
     if (availableStock <= 0) {
       addToast(
         language === 'bn' ? 'স্টক শেষ' : 'Out of Stock',
@@ -239,8 +245,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
 
     const itemId = `${product.id}-${size}-${color || 'standard'}`;
-    const hex = colorHex || product.colors.find((c) => c.name === color)?.hex || '#172033';
-    const primaryImg = product.images.find((i) => i.isPrimary)?.url || product.images[0]?.url || '';
+    const hex =
+      colorHex ||
+      variant?.colorHex ||
+      product.colors?.find((c) => c.name.toLowerCase() === (color || '').toLowerCase())?.hex ||
+      '#172033';
+    const images = Array.isArray(product.images) ? product.images : [];
+    const primaryImg = images.find((i) => i.isPrimary)?.url || images[0]?.url || '';
 
     setCart((prev) => {
       const existing = prev.find((item) => item.id === itemId);

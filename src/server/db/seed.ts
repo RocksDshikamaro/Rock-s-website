@@ -193,7 +193,6 @@ export function getInitialSeedData() {
       availableSizes: ['M', 'L', 'XL', 'XXL'],
       availableColors: [
         { name: 'Midnight Charcoal', nameBn: 'মিডনাইট চারকোল', hex: '#1E293B' },
-        { name: 'Sky Frost', nameBn: 'স্কাই ফ্রস্ট', hex: '#38BDF8' },
       ],
       variants: [
         { variantId: 'v-2-m-chr', productId: 'prod-02', size: 'M', color: 'Midnight Charcoal', colorHex: '#1E293B', sku: 'RCK-HD02-M-CHR', stock: 14, reservedQuantity: 0, active: true },
@@ -340,7 +339,6 @@ export function getInitialSeedData() {
       availableSizes: ['M', 'L', 'XL', 'XXL'],
       availableColors: [
         { name: 'Vintage Acid Grey', nameBn: 'ভিন্টেজ এসিড গ্রে', hex: '#4B5563' },
-        { name: 'Sky Mineral Wash', nameBn: 'স্কাই মিনারেল ওয়াশ', hex: '#38BDF8' },
       ],
       variants: [
         { variantId: 'v-5-m-gry', productId: 'prod-05', size: 'M', color: 'Vintage Acid Grey', colorHex: '#4B5563', sku: 'RCK-OV05-M-GRY', stock: 15, reservedQuantity: 0, active: true },
@@ -389,7 +387,6 @@ export function getInitialSeedData() {
       availableSizes: ['S', 'M', 'L', 'XL'],
       availableColors: [
         { name: 'Stonewashed Indigo', nameBn: 'স্টোনওয়াশড ইন্ডিগো', hex: '#1E3A8A' },
-        { name: 'Faded Black', nameBn: 'ফেডেড ব্ল্যাক', hex: '#334155' },
       ],
       variants: [
         { variantId: 'v-6-s-ind', productId: 'prod-06', size: 'S', color: 'Stonewashed Indigo', colorHex: '#1E3A8A', sku: 'RCK-WL06-S-IND', stock: 12, reservedQuantity: 0, active: true },
@@ -438,7 +435,6 @@ export function getInitialSeedData() {
       availableSizes: ['M', 'L', 'XL'],
       availableColors: [
         { name: 'Sky Electric', nameBn: 'স্কাই ইলেকট্রিক', hex: '#38BDF8' },
-        { name: 'Abyss Black', nameBn: 'অ্যাবিস ব্ল্যাক', hex: '#090D16' },
       ],
       variants: [
         { variantId: 'v-7-m-sky', productId: 'prod-07', size: 'M', color: 'Sky Electric', colorHex: '#38BDF8', sku: 'RCK-HD07-M-SKY', stock: 15, reservedQuantity: 0, active: true },
@@ -486,7 +482,6 @@ export function getInitialSeedData() {
       availableSizes: ['S', 'M', 'L', 'XL'],
       availableColors: [
         { name: 'Off White', nameBn: 'অফ হোয়াইট', hex: '#F8FAFC' },
-        { name: 'Dark Slate', nameBn: 'ডার্ক স্লেট', hex: '#1E293B' },
       ],
       variants: [
         { variantId: 'v-8-s-owh', productId: 'prod-08', size: 'S', color: 'Off White', colorHex: '#F8FAFC', sku: 'RCK-DS08-S-OWH', stock: 15, reservedQuantity: 0, active: true },
@@ -530,7 +525,6 @@ export function getInitialSeedData() {
       availableSizes: ['2X', '3X', '4X', '5X', '6X', '7X', '8X', '9X', '10X'],
       availableColors: [
         { name: 'Onyx Black', hex: '#111827' },
-        { name: 'Clay Orange', hex: '#FF8A32' },
       ],
       variants: [
         { variantId: 'v-p1-2x', productId: 'prod-plus-01', size: '2X', color: 'Onyx Black', colorHex: '#111827', sku: 'RCK-P01-2X-BLK', stock: 15, reservedQuantity: 0, active: true },

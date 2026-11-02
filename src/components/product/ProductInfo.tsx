@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
+import { deriveStorefrontProductOptions } from '../../services/productService';
 import { PriceDisplay } from '../ui/PriceDisplay';
 import { Button } from '../ui/Button';
 import { QuantitySelector } from '../ui/QuantitySelector';
@@ -31,44 +32,129 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
   const { language, addToCart, isInWishlist, toggleWishlist, setSizeGuideCategory, t } = useStore();
   const navigate = useNavigate();
 
-  const sizes = (Array.isArray(product?.sizes) && product.sizes.length > 0)
-    ? product.sizes
-    : (Array.isArray((product as any)?.availableSizes) && (product as any).availableSizes.length > 0)
-      ? (product as any).availableSizes
-      : ['M', 'L', 'XL'];
-
-  const colors = (Array.isArray(product?.colors) && product.colors.length > 0)
-    ? product.colors
-    : (Array.isArray((product as any)?.availableColors) && (product as any).availableColors.length > 0)
-      ? (product as any).availableColors
-      : [{ name: 'Standard', hex: '#111827' }];
-
-  const variants = Array.isArray(product?.variants) ? product.variants : [];
-
-  const [selectedSize, setSelectedSize] = useState<string>(sizes[0] || 'M');
-  const [selectedColor, setSelectedColor] = useState<string>(
-    colors[0]?.name || 'Standard'
+  // Always derive colors and sizes from active variants first (falling back to product lists only if variants are empty)
+  const { variants, colors: rawColors, sizes: allSizes } = useMemo(
+    () => deriveStorefrontProductOptions(product),
+    [product]
   );
+
+  // Compute total stock per color from active variants so sold-out colors are clearly labelled
+  const colors = useMemo(() => {
+    if (variants.length === 0) {
+      return (rawColors.length > 0 ? rawColors : [{ name: 'Standard', hex: '#111827' }]).map((c) => ({
+        ...c,
+        totalStock: 10,
+        isSoldOut: false,
+      }));
+    }
+    return rawColors.map((c) => {
+      const colorVariants = variants.filter(
+        (v) => v.color.toLowerCase() === c.name.toLowerCase()
+      );
+      const totalColorStock = colorVariants.reduce((sum, v) => sum + (Number(v.stock) || 0), 0);
+      return {
+        ...c,
+        totalStock: totalColorStock,
+        isSoldOut: totalColorStock <= 0,
+      };
+    });
+  }, [variants, rawColors]);
+
+  const firstAvailableColor = useMemo(() => {
+    const inStockColor = colors.find((c) => !c.isSoldOut);
+    return inStockColor?.name || colors[0]?.name || 'Standard';
+  }, [colors]);
+
+  const [selectedColor, setSelectedColor] = useState<string>(firstAvailableColor);
+
+  // When a color is selected, show ONLY the sizes that exist for that color in active variants
+  const sizesForSelectedColor = useMemo(() => {
+    if (variants.length > 0) {
+      const matching = variants.filter(
+        (v) => !selectedColor || v.color.toLowerCase() === selectedColor.toLowerCase()
+      );
+      const uniqueSizes = Array.from(new Set(matching.map((v) => v.size).filter(Boolean)));
+      if (uniqueSizes.length > 0) return uniqueSizes;
+      return Array.from(new Set(variants.map((v) => v.size).filter(Boolean)));
+    }
+    return allSizes.length > 0 ? allSizes : ['M', 'L', 'XL'];
+  }, [variants, selectedColor, allSizes]);
+
+  const [selectedSize, setSelectedSize] = useState<string>(() => {
+    if (variants.length > 0) {
+      const inStockForColor = variants.find(
+        (v) =>
+          v.color.toLowerCase() === firstAvailableColor.toLowerCase() && (Number(v.stock) || 0) > 0
+      );
+      if (inStockForColor) return inStockForColor.size;
+      const firstForColor = variants.find(
+        (v) => v.color.toLowerCase() === firstAvailableColor.toLowerCase()
+      );
+      if (firstForColor) return firstForColor.size;
+    }
+    return allSizes[0] || 'M';
+  });
+
+  // Reset/sync selectedColor and selectedSize when product or color changes
+  useEffect(() => {
+    setSelectedColor(firstAvailableColor);
+  }, [product?.id, firstAvailableColor]);
+
+  useEffect(() => {
+    if (!sizesForSelectedColor.includes(selectedSize)) {
+      const inStockVariant = variants.find(
+        (v) =>
+          v.color.toLowerCase() === selectedColor.toLowerCase() &&
+          sizesForSelectedColor.includes(v.size) &&
+          (Number(v.stock) || 0) > 0
+      );
+      setSelectedSize(inStockVariant?.size || sizesForSelectedColor[0] || '');
+    }
+  }, [selectedColor, sizesForSelectedColor, selectedSize, variants]);
+
   const [quantity, setQuantity] = useState<number>(1);
   const [activeTab, setActiveTab] = useState<'details' | 'fabric' | 'shipping'>('details');
 
   const isFavorite = isInWishlist(product.id);
 
-  // Variant matching
-  const currentVariant = variants.find(
-    (v) => v.size === selectedSize && (v.color === selectedColor || !selectedColor)
-  ) || variants.find((v) => v.size === selectedSize);
+  // Exact variant matching for selectedColor + selectedSize (never falls back to another color's variant)
+  const currentVariant = useMemo(() => {
+    if (variants.length === 0) return undefined;
+    return variants.find(
+      (v) =>
+        v.size === selectedSize &&
+        (!selectedColor || v.color.toLowerCase() === selectedColor.toLowerCase())
+    );
+  }, [variants, selectedSize, selectedColor]);
 
-  const stock = currentVariant ? currentVariant.stock : 10;
+  const selectedColorObj = colors.find(
+    (c) => c.name.toLowerCase() === selectedColor.toLowerCase()
+  );
+
+  const stock = variants.length > 0 ? (currentVariant ? Number(currentVariant.stock) || 0 : 0) : 10;
   const isOutOfStock = stock <= 0;
 
+  useEffect(() => {
+    if (stock > 0 && quantity > stock) {
+      setQuantity(stock);
+    }
+  }, [stock, quantity]);
+
   const handleAddToCart = () => {
-    addToCart(product, selectedSize, selectedColor, quantity, undefined, false, true);
+    addToCart(product, selectedSize, selectedColor, quantity, selectedColorObj?.hex, false, true);
   };
 
   const handleBuyNow = () => {
     // Direct order: silent=true (no "added to cart" toast), openCart=false
-    const success = addToCart(product, selectedSize, selectedColor, quantity, undefined, true, false);
+    const success = addToCart(
+      product,
+      selectedSize,
+      selectedColor,
+      quantity,
+      selectedColorObj?.hex,
+      true,
+      false
+    );
     if (success) {
       navigate('/checkout');
     }
@@ -176,30 +262,60 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
             <label className="text-xs font-bold text-[#172033] uppercase tracking-wider">
               {language === 'bn' ? 'রং নির্বাচন করুন' : 'Select Color'}
             </label>
-            <span className="text-xs font-bold text-[#FF8A32]">
-              {selectedColor}
+            <span className="text-xs font-bold text-[#FF8A32] flex items-center gap-1.5">
+              <span>{selectedColor}</span>
+              {selectedColorObj?.isSoldOut && (
+                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#FEE2E2] text-[#DC2626]">
+                  {language === 'bn' ? 'স্টক শেষ' : 'Sold Out'}
+                </span>
+              )}
             </span>
           </div>
 
           <div className="flex flex-wrap gap-2.5">
             {colors.map((c: any) => {
-              const isSelected = selectedColor === c.name;
+              const isSelected = selectedColor.toLowerCase() === c.name.toLowerCase();
+              const isColorSoldOut = Boolean(c.isSoldOut);
               return (
                 <button
                   key={c.name}
                   type="button"
-                  onClick={() => setSelectedColor(c.name)}
+                  onClick={() => {
+                    setSelectedColor(c.name);
+                    if (variants.length > 0) {
+                      const colorVars = variants.filter(
+                        (v) => v.color.toLowerCase() === c.name.toLowerCase()
+                      );
+                      const sameSizeVar = colorVars.find(
+                        (v) => v.size === selectedSize && (Number(v.stock) || 0) > 0
+                      );
+                      const firstInStockVar = colorVars.find((v) => (Number(v.stock) || 0) > 0);
+                      const targetVar = sameSizeVar || firstInStockVar || colorVars[0];
+                      if (targetVar) {
+                        setSelectedSize(targetVar.size);
+                      }
+                    }
+                  }}
                   className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs font-bold border transition-all ${
                     isSelected
                       ? 'border-[#FF8A32] bg-[#FFF0E3] text-[#172033] shadow-xs ring-1 ring-[#FF8A32]'
+                      : isColorSoldOut
+                      ? 'border-[#E2E8F0] bg-[#F8FAFC] text-[#94A3B8] opacity-75 hover:border-[#CBD5E1]'
                       : 'border-[#E2E8F0] bg-white text-[#64748B] hover:border-[#94A3B8]'
                   }`}
                 >
                   <span
-                    className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                    className="w-3.5 h-3.5 rounded-full border border-black/15 shrink-0"
                     style={{ backgroundColor: c.hex }}
                   />
-                  <span>{language === 'bn' && (c as any).nameBn ? (c as any).nameBn : c.name}</span>
+                  <span className={isColorSoldOut ? 'line-through' : ''}>
+                    {language === 'bn' && c.nameBn ? c.nameBn : c.name}
+                  </span>
+                  {isColorSoldOut && (
+                    <span className="text-[10px] font-extrabold uppercase text-[#DC2626] bg-[#FEE2E2] px-1.5 py-0.5 rounded-full">
+                      {language === 'bn' ? 'স্টক শেষ' : 'Sold Out'}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -211,7 +327,9 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
       <div>
         <div className="flex items-center justify-between mb-2.5">
           <label className="text-xs font-bold text-[#172033] uppercase tracking-wider">
-            {language === 'bn' ? 'সাইজ সিলেক্ট করুন' : 'Select Size'}
+            {language === 'bn'
+              ? `সাইজ সিলেক্ট করুন (${selectedColor})`
+              : `Select Size (${selectedColor})`}
           </label>
           <button
             type="button"
@@ -223,12 +341,15 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
           </button>
         </div>
 
-        <div className="grid grid-cols-5 gap-2.5">
-          {sizes.map((sz: any) => {
+        <div className="grid grid-cols-4 sm:grid-cols-5 gap-2.5">
+          {sizesForSelectedColor.map((sz: any) => {
             const variantForSize = variants.find(
-              (v) => v.size === sz && (v.color === selectedColor || !selectedColor)
+              (v) =>
+                v.size === sz &&
+                (!selectedColor || v.color.toLowerCase() === selectedColor.toLowerCase())
             );
-            const szStock = variantForSize ? variantForSize.stock : 5;
+            const szStock =
+              variants.length > 0 ? (variantForSize ? Number(variantForSize.stock) || 0 : 0) : 5;
             const isSzOut = szStock <= 0;
             const isSelected = selectedSize === sz;
 
@@ -238,15 +359,34 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({ product }) => {
                 type="button"
                 disabled={isSzOut}
                 onClick={() => setSelectedSize(sz)}
-                className={`py-3 rounded-[14px] text-sm font-extrabold border transition-all relative ${
+                className={`py-2.5 px-2 rounded-[14px] text-sm font-extrabold border transition-all relative flex flex-col items-center justify-center ${
                   isSzOut
-                    ? 'border-[#E2E8F0] bg-[#F8FAFC] text-[#94A3B8] opacity-50 cursor-not-allowed line-through'
+                    ? 'border-[#E2E8F0] bg-[#F8FAFC] text-[#94A3B8] opacity-55 cursor-not-allowed'
                     : isSelected
                     ? 'border-[#FF8A32] bg-[#FF8A32] text-white shadow-sm'
                     : 'border-[#E2E8F0] bg-white text-[#172033] hover:border-[#FF8A32]'
                 }`}
               >
-                {sz}
+                <span className={isSzOut ? 'line-through' : ''}>{sz}</span>
+                {variants.length > 0 && (
+                  <span
+                    className={`text-[10px] font-bold mt-0.5 ${
+                      isSzOut
+                        ? 'text-[#DC2626]'
+                        : isSelected
+                        ? 'text-white/90'
+                        : 'text-[#64748B]'
+                    }`}
+                  >
+                    {isSzOut
+                      ? language === 'bn'
+                        ? 'স্টক শেষ'
+                        : 'Sold Out'
+                      : language === 'bn'
+                      ? `${szStock}টি`
+                      : `${szStock} left`}
+                  </span>
+                )}
               </button>
             );
           })}

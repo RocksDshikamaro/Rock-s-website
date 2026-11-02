@@ -121,7 +121,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     colors: [
       { name: 'Onyx Black', nameBn: 'অনিক্স ব্ল্যাক', hex: '#111827' },
       { name: 'Clay Orange', nameBn: 'ক্লে অরেঞ্জ', hex: '#FF8A32' },
-      { name: 'Pure White', nameBn: 'পিওর হোয়াইট', hex: '#F8FAFC' },
     ],
     sizes: ['S', 'M', 'L', 'XL', 'XXL'],
     variants: [
@@ -246,8 +245,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
       },
     ],
     colors: [
-      { name: 'Graphite Grey', nameBn: 'গ্রাফাইট গ্রে', hex: '#374151' },
-      { name: 'Washed Olive', nameBn: 'ওয়াশড অলিভ', hex: '#4B5563' },
       { name: 'Pure Black', nameBn: 'পিওর ব্ল্যাক', hex: '#0F172A' },
     ],
     sizes: ['S', 'M', 'L', 'XL'],
@@ -308,7 +305,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     ],
     colors: [
       { name: 'Washed Black', nameBn: 'ওয়াশড ব্ল্যাক', hex: '#1C1917' },
-      { name: 'Off-White', nameBn: 'অফ-হোয়াইট', hex: '#F5F5F4' },
     ],
     sizes: ['S', 'M', 'L', 'XL'],
     variants: [
@@ -359,9 +355,8 @@ export const SAMPLE_PRODUCTS: Product[] = [
     ],
     colors: [
       { name: 'Vintage Acid Grey', nameBn: 'ভিন্টেজ এসিড গ্রে', hex: '#4B5563' },
-      { name: 'Sky Mineral Wash', nameBn: 'স্কাই মিনারেল ওয়াশ', hex: '#38BDF8' },
     ],
-    sizes: ['M', 'L', 'XL', 'XXL'],
+    sizes: ['M', 'L', 'XL'],
     variants: [
       { id: 'v-5-m-gry', size: 'M', color: 'Vintage Acid Grey', colorHex: '#4B5563', stock: 8, sku: 'RCK-OV05-M-GRY' },
       { id: 'v-5-l-gry', size: 'L', color: 'Vintage Acid Grey', colorHex: '#4B5563', stock: 10, sku: 'RCK-OV05-L-GRY' },
@@ -401,9 +396,8 @@ export const SAMPLE_PRODUCTS: Product[] = [
     ],
     colors: [
       { name: 'Stonewashed Indigo', nameBn: 'স্টোনওয়াশড ইন্ডিগো', hex: '#1E3A8A' },
-      { name: 'Faded Black', nameBn: 'ফেডেড ব্ল্যাক', hex: '#334155' },
     ],
-    sizes: ['S', 'M', 'L', 'XL'],
+    sizes: ['S', 'M', 'L'],
     variants: [
       { id: 'v-6-s-ind', size: 'S', color: 'Stonewashed Indigo', colorHex: '#1E3A8A', stock: 6, sku: 'RCK-WL06-S-IND' },
       { id: 'v-6-m-ind', size: 'M', color: 'Stonewashed Indigo', colorHex: '#1E3A8A', stock: 12, sku: 'RCK-WL06-M-IND' },
@@ -444,7 +438,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     ],
     colors: [
       { name: 'Sky Electric', nameBn: 'স্কাই ইলেকট্রিক', hex: '#38BDF8' },
-      { name: 'Abyss Black', nameBn: 'অ্যাবিস ব্ল্যাক', hex: '#090D16' },
     ],
     sizes: ['M', 'L', 'XL'],
     variants: [
@@ -488,9 +481,8 @@ export const SAMPLE_PRODUCTS: Product[] = [
     ],
     colors: [
       { name: 'Off White', nameBn: 'অফ হোয়াইট', hex: '#F8FAFC' },
-      { name: 'Dark Slate', nameBn: 'ডার্ক স্লেট', hex: '#1E293B' },
     ],
-    sizes: ['S', 'M', 'L', 'XL'],
+    sizes: ['S', 'M', 'L'],
     variants: [
       { id: 'v-8-s-owh', size: 'S', color: 'Off White', colorHex: '#F8FAFC', stock: 15, sku: 'RCK-DS08-S-OWH' },
       { id: 'v-8-m-owh', size: 'M', color: 'Off White', colorHex: '#F8FAFC', stock: 20, sku: 'RCK-DS08-M-OWH' },
@@ -531,8 +523,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     ],
     colors: [
       { name: 'Onyx Black', nameBn: 'অনিক্স ব্ল্যাক', hex: '#111827' },
-      { name: 'Clay Orange', nameBn: 'ক্লে অরেঞ্জ', hex: '#FF8A32' },
-      { name: 'Slate Mineral', nameBn: 'স্লেট মিনারেল', hex: '#334155' },
     ],
     sizes: ['2X', '3X', '4X', '5X', '6X', '7X', '8X', '9X', '10X'],
     variants: [
@@ -581,7 +571,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     ],
     colors: [
       { name: 'Deep Pitch Black', nameBn: 'ডিপ পিচ ব্ল্যাক', hex: '#0F172A' },
-      { name: 'Sky Blue Accent', nameBn: 'স্কাই ব্লু অ্যাকসেন্ট', hex: '#38BDF8' },
     ],
     sizes: ['2X', '3X', '4X', '5X', '6X', '7X', '8X', '9X', '10X'],
     variants: [
@@ -628,7 +617,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
       },
     ],
     colors: [
-      { name: 'Military Olive', nameBn: 'মিলিটারি অলিভ', hex: '#3F4F38' },
       { name: 'Stealth Black', nameBn: 'স্টেলথ ব্ল্যাক', hex: '#111827' },
     ],
     sizes: ['2X', '3X', '4X', '5X', '6X', '7X', '8X', '9X', '10X'],
@@ -678,7 +666,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     ],
     colors: [
       { name: 'Washed Black', nameBn: 'ওয়াশড ব্ল্যাক', hex: '#1C1917' },
-      { name: 'Electric Sky', nameBn: 'ইলেকট্রিক স্কাই', hex: '#38BDF8' },
     ],
     sizes: ['2X', '3X', '4X', '5X', '6X', '7X', '8X', '9X', '10X'],
     variants: [
@@ -827,65 +814,182 @@ export const SAMPLE_SIZE_GUIDES: Record<string, SizeGuideSpec> = {
 /**
  * Service Abstraction Class for Part 1 & Part 2 Backend Ready
  */
-export function formatProduct(p: any, idx: number = 0): Product {
-  const sizes = (Array.isArray(p.sizes) && p.sizes.length > 0)
-    ? p.sizes
-    : (Array.isArray(p.availableSizes) && p.availableSizes.length > 0 ? p.availableSizes : ['M', 'L', 'XL']);
-  
-  const colors = (Array.isArray(p.colors) && p.colors.length > 0)
+export function deriveStorefrontProductOptions(p: any): {
+  variants: any[];
+  colors: { name: string; nameBn?: string; hex: string }[];
+  sizes: any[];
+} {
+  const rawVariants = Array.isArray(p?.variants) ? p.variants : [];
+  const activeVariants = rawVariants.filter(
+    (v: any) => v && typeof v === 'object' && v.active !== false
+  );
+  const sourceVariants =
+    activeVariants.length > 0
+      ? activeVariants
+      : rawVariants.filter((v: any) => v && typeof v === 'object');
+
+  const existingColorsRaw = Array.isArray(p?.availableColors) && p.availableColors.length > 0
+    ? p.availableColors
+    : Array.isArray(p?.colors)
     ? p.colors
-    : (Array.isArray(p.availableColors) && p.availableColors.length > 0
-        ? p.availableColors.map((c: any) => ({ name: c.name || 'Standard', hex: c.hex || '#111827' }))
-        : [{ name: 'Standard', hex: '#111827' }]);
+    : [];
 
-  const variants = Array.isArray(p.variants) && p.variants.length > 0
-    ? p.variants
-    : sizes.flatMap((s: string) =>
-        colors.map((c: any) => ({
-          variantId: `v-${s}-${c.name}`,
-          size: s,
-          color: c.name,
-          colorHex: c.hex,
-          stock: typeof p.totalStock === 'number' ? Math.floor(p.totalStock / (sizes.length * colors.length)) : 10,
-        }))
-      );
+  const existingColors: { name: string; nameBn?: string; hex: string }[] = existingColorsRaw
+    .filter((c: any) => c !== null && c !== undefined)
+    .map((c: any) =>
+      typeof c === 'string'
+        ? { name: c.trim() || 'Standard', hex: '#111827' }
+        : {
+            name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Standard',
+            ...(typeof c?.nameBn === 'string' && c.nameBn.trim() ? { nameBn: c.nameBn.trim() } : {}),
+            hex: typeof c?.hex === 'string' && c.hex.trim() ? c.hex.trim() : '#111827',
+          }
+    );
 
-  const images = Array.isArray(p.images) && p.images.length > 0
-    ? p.images.map((img: any, i: number) => typeof img === 'string' ? { id: `img-${i}`, url: img, alt: p.name || 'Product' } : img)
-    : [{ id: 'img-thumb', url: p.thumbnail || 'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800', alt: p.name || 'Product' }];
+  const existingSizesRaw = Array.isArray(p?.availableSizes) && p.availableSizes.length > 0
+    ? p.availableSizes
+    : Array.isArray(p?.sizes)
+    ? p.sizes
+    : [];
+
+  const existingSizes = existingSizesRaw
+    .filter((s: any) => typeof s === 'string' && s.trim())
+    .map((s: string) => s.trim());
+
+  if (sourceVariants.length > 0) {
+    const seenSizes = new Set<string>();
+    const derivedSizes: string[] = [];
+    for (const v of sourceVariants) {
+      const sz = typeof v.size === 'string' ? v.size.trim() : '';
+      if (sz && !seenSizes.has(sz)) {
+        seenSizes.add(sz);
+        derivedSizes.push(sz);
+      }
+    }
+
+    const seenColorKeys = new Set<string>();
+    const derivedColors: { name: string; nameBn?: string; hex: string }[] = [];
+    for (const v of sourceVariants) {
+      const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
+      const key = colName.toLowerCase();
+      if (!seenColorKeys.has(key)) {
+        seenColorKeys.add(key);
+        const existingMatch = existingColors.find((ec) => ec.name.toLowerCase() === key);
+        const hex =
+          typeof v.colorHex === 'string' && v.colorHex.trim()
+            ? v.colorHex.trim()
+            : existingMatch?.hex || '#111827';
+        derivedColors.push({
+          name: colName,
+          ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
+          hex,
+        });
+      }
+    }
+
+    return {
+      variants: sourceVariants.map((v: any, i: number) => ({
+        ...v,
+        id: v.id || v.variantId || `v-${p?.id || 'prod'}-${i}`,
+        variantId: v.variantId || v.id || `v-${p?.id || 'prod'}-${i}`,
+        size: typeof v.size === 'string' && v.size.trim() ? v.size.trim() : 'M',
+        color: typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard',
+        colorHex:
+          typeof v.colorHex === 'string' && v.colorHex.trim() ? v.colorHex.trim() : '#111827',
+        stock: typeof v.stock === 'number' && !isNaN(v.stock) ? Math.max(0, v.stock) : 0,
+      })),
+      colors: derivedColors.length > 0 ? derivedColors : existingColors,
+      sizes: derivedSizes.length > 0 ? derivedSizes : existingSizes,
+    };
+  }
 
   return {
-    id: p.id || p.slug || `prod-${idx}`,
-    sku: p.sku || `RCK-${idx}`,
-    name: p.name || 'Streetwear Product',
-    nameBn: p.nameBn || p.name || 'স্ট্রিটওয়্যার পণ্য',
-    slug: (p.slug && p.slug.trim()) ? p.slug : (p.id ? `product-${p.id.replace('prod-', '')}` : `product-${idx}`),
-    description: p.description || '',
-    descriptionBn: p.descriptionBn || p.description || '',
-    category: p.category || (typeof p.categoryId === 'string' ? p.categoryId.replace('cat-', '') : 'drop-shoulder'),
-    categoryName: p.categoryName || 'Drop Shoulder T-Shirts',
-    categoryNameBn: p.categoryNameBn || p.categoryName || 'ড্রপ শোল্ডার টি-শার্ট',
-    price: typeof p.price === 'number' ? p.price : (typeof p.basePrice === 'number' ? p.basePrice : 1250),
-    originalPrice: typeof p.originalPrice === 'number' ? p.originalPrice : (typeof p.compareAtPrice === 'number' ? p.compareAtPrice : undefined),
-    fabric: p.fabric || '100% Combed Cotton',
-    fabricBn: p.fabricBn || p.fabric || '১০০% কম্বড কটন',
-    gsm: p.gsm || 240,
-    fitType: p.fitType || 'Oversized / Drop Shoulder',
+    variants: [],
+    colors: existingColors,
+    sizes: existingSizes,
+  };
+}
+
+export function formatProduct(p: any, idx: number = 0): Product {
+  const safeP = p && typeof p === 'object' ? p : {};
+  const { variants, colors, sizes } = deriveStorefrontProductOptions(safeP);
+
+  const images =
+    Array.isArray(safeP.images) && safeP.images.length > 0
+      ? safeP.images.map((img: any, i: number) =>
+          typeof img === 'string'
+            ? { id: `img-${i}`, url: img, alt: safeP.name || 'Product' }
+            : img
+        )
+      : [
+          {
+            id: 'img-thumb',
+            url:
+              safeP.thumbnail ||
+              'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800',
+            alt: safeP.name || 'Product',
+          },
+        ];
+
+  return {
+    id: safeP.id || safeP.slug || `prod-${idx}`,
+    sku: safeP.sku || `RCK-${idx}`,
+    name: safeP.name || 'Streetwear Product',
+    nameBn: safeP.nameBn || safeP.name || 'স্ট্রিটওয়্যার পণ্য',
+    slug:
+      safeP.slug && safeP.slug.trim()
+        ? safeP.slug
+        : safeP.id
+        ? `product-${safeP.id.replace('prod-', '')}`
+        : `product-${idx}`,
+    description: safeP.description || '',
+    descriptionBn: safeP.descriptionBn || safeP.description || '',
+    category:
+      safeP.category ||
+      (typeof safeP.categoryId === 'string'
+        ? safeP.categoryId.replace('cat-', '')
+        : 'drop-shoulder'),
+    categoryName: safeP.categoryName || 'Drop Shoulder T-Shirts',
+    categoryNameBn: safeP.categoryNameBn || safeP.categoryName || 'ড্রপ শোল্ডার টি-শার্ট',
+    price:
+      typeof safeP.price === 'number'
+        ? safeP.price
+        : typeof safeP.basePrice === 'number'
+        ? safeP.basePrice
+        : 1250,
+    originalPrice:
+      typeof safeP.originalPrice === 'number'
+        ? safeP.originalPrice
+        : typeof safeP.compareAtPrice === 'number'
+        ? safeP.compareAtPrice
+        : undefined,
+    fabric: safeP.fabric || '100% Combed Cotton',
+    fabricBn: safeP.fabricBn || safeP.fabric || '১০০% কম্বড কটন',
+    gsm: safeP.gsm || 240,
+    fitType: safeP.fitType || 'Oversized / Drop Shoulder',
     isNewArrival: Boolean(
-      p.isNewArrival ||
-      p.newArrival ||
-      (p.createdAt && Date.now() - new Date(p.createdAt).getTime() < 30 * 24 * 60 * 60 * 1000)
+      safeP.isNewArrival ||
+        safeP.newArrival ||
+        (safeP.createdAt &&
+          Date.now() - new Date(safeP.createdAt).getTime() < 30 * 24 * 60 * 60 * 1000)
     ),
-    isBestSeller: Boolean(p.isBestSeller || p.bestseller),
-    isSale: Boolean(p.isSale || (p.compareAtPrice && p.compareAtPrice > p.basePrice)),
-    advanceAmount: typeof p.advanceAmount === 'number' ? p.advanceAmount : (p.advanceAmount ? Number(p.advanceAmount) : 0),
+    isBestSeller: Boolean(safeP.isBestSeller || safeP.bestseller),
+    isSale: Boolean(
+      safeP.isSale || (safeP.compareAtPrice && safeP.compareAtPrice > safeP.basePrice)
+    ),
+    advanceAmount:
+      typeof safeP.advanceAmount === 'number'
+        ? safeP.advanceAmount
+        : safeP.advanceAmount
+        ? Number(safeP.advanceAmount)
+        : 0,
     sizes,
     colors,
     variants,
     images,
-    rating: p.rating || 4.9,
-    reviewCount: p.reviewCount || 18,
-    tags: Array.isArray(p.tags) ? p.tags : ['streetwear'],
+    rating: safeP.rating || 4.9,
+    reviewCount: safeP.reviewCount || 18,
+    tags: Array.isArray(safeP.tags) ? safeP.tags : ['streetwear'],
   };
 }
 

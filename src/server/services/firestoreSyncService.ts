@@ -110,6 +110,48 @@ function sanitizeForFirestore<T>(obj: T): T {
 }
 
 function buildProductPayload(product: DbProduct) {
+  const variants = Array.isArray(product.variants) ? product.variants : [];
+  const activeVariants = variants.filter((v) => v && typeof v === 'object' && v.active !== false);
+  const sourceVariants = activeVariants.length > 0 ? activeVariants : variants.filter((v) => v && typeof v === 'object');
+
+  const existingSizes = Array.isArray(product.availableSizes)
+    ? product.availableSizes
+    : Array.isArray((product as any).sizes)
+    ? (product as any).sizes
+    : [];
+
+  const existingColors = Array.isArray(product.availableColors)
+    ? product.availableColors
+    : Array.isArray((product as any).colors)
+    ? (product as any).colors
+    : [];
+
+  const availableSizes =
+    sourceVariants.length > 0
+      ? Array.from(new Set(sourceVariants.map((v) => (typeof v.size === 'string' ? v.size.trim() : '')).filter(Boolean)))
+      : existingSizes;
+
+  const seenColors = new Set<string>();
+  const derivedColors: { name: string; nameBn?: string; hex: string }[] = [];
+  if (sourceVariants.length > 0) {
+    for (const v of sourceVariants) {
+      const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
+      const key = colName.toLowerCase();
+      if (!seenColors.has(key)) {
+        seenColors.add(key);
+        const existingMatch = existingColors.find(
+          (ec: any) => typeof ec?.name === 'string' && ec.name.toLowerCase() === key
+        );
+        derivedColors.push({
+          name: colName,
+          ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
+          hex: (typeof v.colorHex === 'string' && v.colorHex.trim()) || existingMatch?.hex || '#111827',
+        });
+      }
+    }
+  }
+  const availableColors = sourceVariants.length > 0 ? derivedColors : existingColors;
+
   return sanitizeForFirestore({
     id: product.id,
     sku: product.sku || `RCK-${Date.now()}`,
@@ -129,10 +171,17 @@ function buildProductPayload(product: DbProduct) {
     descriptionBn: product.descriptionBn || '',
     images: Array.isArray(product.images) ? product.images : [],
     thumbnail: product.thumbnail || (product.images?.[0]?.url ?? ''),
-    availableSizes: Array.isArray(product.availableSizes) ? product.availableSizes : ['M', 'L', 'XL'],
-    availableColors: Array.isArray(product.availableColors) ? product.availableColors : [],
-    variants: Array.isArray(product.variants) ? product.variants : [],
-    totalStock: typeof product.totalStock === 'number' ? product.totalStock : Number(product.totalStock) || 0,
+    availableSizes,
+    sizes: availableSizes,
+    availableColors,
+    colors: availableColors,
+    variants,
+    totalStock:
+      sourceVariants.length > 0
+        ? sourceVariants.reduce((acc, v) => acc + (Number(v.stock) || 0), 0)
+        : typeof product.totalStock === 'number'
+        ? product.totalStock
+        : Number(product.totalStock) || 0,
     lowStockThreshold: product.lowStockThreshold ?? 5,
     tags: Array.isArray(product.tags) ? product.tags : [],
     status: product.status || 'active',
@@ -308,16 +357,45 @@ export class FirestoreSyncService {
         const name = typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'Untitled Product';
         const images = Array.isArray(data.images) ? data.images : [];
         const variants = Array.isArray(data.variants) ? data.variants : [];
-        const availableSizes = Array.isArray(data.availableSizes)
+        const existingSizes = Array.isArray(data.availableSizes)
           ? data.availableSizes
           : Array.isArray(data.sizes)
           ? data.sizes
           : [];
-        const availableColors = Array.isArray(data.availableColors)
+        const existingColors = Array.isArray(data.availableColors)
           ? data.availableColors
           : Array.isArray(data.colors)
           ? data.colors
           : [];
+
+        const activeVariants = variants.filter((v: any) => v && typeof v === 'object' && v.active !== false);
+        const sourceVariants = activeVariants.length > 0 ? activeVariants : variants.filter((v: any) => v && typeof v === 'object');
+
+        const availableSizes =
+          sourceVariants.length > 0
+            ? Array.from(new Set(sourceVariants.map((v: any) => (typeof v.size === 'string' ? v.size.trim() : '')).filter(Boolean)))
+            : existingSizes;
+
+        const seenColors = new Set<string>();
+        const derivedColors: { name: string; nameBn?: string; hex: string }[] = [];
+        if (sourceVariants.length > 0) {
+          for (const v of sourceVariants) {
+            const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
+            const key = colName.toLowerCase();
+            if (!seenColors.has(key)) {
+              seenColors.add(key);
+              const existingMatch = existingColors.find(
+                (ec: any) => typeof ec === 'object' && typeof ec?.name === 'string' && ec.name.toLowerCase() === key
+              );
+              derivedColors.push({
+                name: colName,
+                ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
+                hex: (typeof v.colorHex === 'string' && v.colorHex.trim()) || existingMatch?.hex || '#111827',
+              });
+            }
+          }
+        }
+        const availableColors = sourceVariants.length > 0 ? derivedColors : existingColors;
         const tags = Array.isArray(data.tags) ? data.tags : [];
         const rawStatus = typeof data.status === 'string' ? data.status.toLowerCase().trim() : 'active';
         const status: 'draft' | 'active' | 'archived' =
@@ -343,9 +421,16 @@ export class FirestoreSyncService {
           images,
           thumbnail: typeof data.thumbnail === 'string' && data.thumbnail.trim() ? data.thumbnail.trim() : (images[0]?.url || ''),
           availableSizes,
+          sizes: availableSizes,
           availableColors,
+          colors: availableColors,
           variants,
-          totalStock: typeof data.totalStock === 'number' ? data.totalStock : Number(data.totalStock ?? 0) || 0,
+          totalStock:
+            sourceVariants.length > 0
+              ? sourceVariants.reduce((acc: number, v: any) => acc + (Number(v.stock) || 0), 0)
+              : typeof data.totalStock === 'number'
+              ? data.totalStock
+              : Number(data.totalStock ?? 0) || 0,
           lowStockThreshold: typeof data.lowStockThreshold === 'number' ? data.lowStockThreshold : 5,
           tags,
           featured: Boolean(data.featured),

@@ -41,6 +41,70 @@ export const AdminProductEditPage: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  const syncFormDataWithVariants = React.useCallback(
+    (
+      nextVariants: DbProductVariant[],
+      prevColors?: { name: string; nameBn?: string; hex: string }[],
+      prevSizes?: string[]
+    ) => {
+      const active = (Array.isArray(nextVariants) ? nextVariants : []).filter(
+        (v) => v && v.active !== false
+      );
+      const source = active.length > 0 ? active : Array.isArray(nextVariants) ? nextVariants : [];
+
+      if (source.length === 0) {
+        return {
+          variants: [],
+          availableSizes: Array.isArray(prevSizes) ? prevSizes : [],
+          sizes: Array.isArray(prevSizes) ? prevSizes : [],
+          availableColors: Array.isArray(prevColors) ? prevColors : [],
+          colors: Array.isArray(prevColors) ? prevColors : [],
+          totalStock: 0,
+        };
+      }
+
+      const seenSizes = new Set<string>();
+      const derivedSizes: string[] = [];
+      for (const v of source) {
+        const sz = (v.size || '').trim();
+        if (sz && !seenSizes.has(sz)) {
+          seenSizes.add(sz);
+          derivedSizes.push(sz);
+        }
+      }
+
+      const seenColors = new Set<string>();
+      const derivedColors: { name: string; nameBn?: string; hex: string }[] = [];
+      for (const v of source) {
+        const colName = (v.color || '').trim() || 'Standard';
+        const key = colName.toLowerCase();
+        if (!seenColors.has(key)) {
+          seenColors.add(key);
+          const existingMatch = Array.isArray(prevColors)
+            ? prevColors.find((ec) => ec?.name?.toLowerCase() === key)
+            : undefined;
+          derivedColors.push({
+            name: colName,
+            ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
+            hex: (v.colorHex || '').trim() || existingMatch?.hex || '#111827',
+          });
+        }
+      }
+
+      const totalStock = source.reduce((acc, v) => acc + (Number(v.stock) || 0), 0);
+
+      return {
+        variants: nextVariants,
+        availableSizes: derivedSizes,
+        sizes: derivedSizes,
+        availableColors: derivedColors,
+        colors: derivedColors,
+        totalStock,
+      };
+    },
+    []
+  );
+
   // Form State
   const [formData, setFormData] = useState<Partial<DbProduct>>(() =>
     isEditing
@@ -250,31 +314,38 @@ export const AdminProductEditPage: React.FC = () => {
         });
       });
 
-      // Pre-fill form fields
-      setFormData((prev) => ({
-        ...prev,
-        name: analysis.name || prev.name,
-        nameBn: analysis.nameBn || prev.nameBn,
-        slug: analysis.slug || prev.slug,
-        sku: baseSku,
-        categoryId: analysis.categoryId || prev.categoryId,
-        shortDescription: analysis.shortDescription || prev.shortDescription,
-        description: analysis.description || prev.description,
-        descriptionBn: analysis.descriptionBn || prev.descriptionBn,
-        basePrice: analysis.basePrice || prev.basePrice,
-        compareAtPrice: analysis.compareAtPrice || prev.compareAtPrice,
-        costPrice: analysis.costPrice || prev.costPrice,
-        fabric: analysis.fabric || prev.fabric,
-        gsm: analysis.gsm || prev.gsm,
-        fitType: analysis.fitType || prev.fitType,
-        tags: analysis.tags || prev.tags,
-        images: newImages,
-        thumbnail: chosenImageUrl || prev.thumbnail,
-        variants: autoVariants.length > 0 ? autoVariants : prev.variants,
-        totalStock: autoVariants.reduce((sum, v) => sum + v.stock, 0),
-        seoTitle: analysis.seoTitle || prev.seoTitle,
-        seoDescription: analysis.seoDescription || prev.seoDescription,
-      }));
+      // Pre-fill form fields and automatically rebuild availableSizes / availableColors from variants
+      setFormData((prev) => {
+        const finalVariants = autoVariants.length > 0 ? autoVariants : prev.variants || [];
+        const synced = syncFormDataWithVariants(
+          finalVariants,
+          prev.availableColors,
+          prev.availableSizes
+        );
+        return {
+          ...prev,
+          name: analysis.name || prev.name,
+          nameBn: analysis.nameBn || prev.nameBn,
+          slug: analysis.slug || prev.slug,
+          sku: baseSku,
+          categoryId: analysis.categoryId || prev.categoryId,
+          shortDescription: analysis.shortDescription || prev.shortDescription,
+          description: analysis.description || prev.description,
+          descriptionBn: analysis.descriptionBn || prev.descriptionBn,
+          basePrice: analysis.basePrice || prev.basePrice,
+          compareAtPrice: analysis.compareAtPrice || prev.compareAtPrice,
+          costPrice: analysis.costPrice || prev.costPrice,
+          fabric: analysis.fabric || prev.fabric,
+          gsm: analysis.gsm || prev.gsm,
+          fitType: analysis.fitType || prev.fitType,
+          tags: analysis.tags || prev.tags,
+          images: newImages,
+          thumbnail: chosenImageUrl || prev.thumbnail,
+          ...synced,
+          seoTitle: analysis.seoTitle || prev.seoTitle,
+          seoDescription: analysis.seoDescription || prev.seoDescription,
+        };
+      });
 
       if (analysis.tags && analysis.tags.length > 0) {
         setTagInput(analysis.tags.join(', '));
@@ -319,8 +390,28 @@ export const AdminProductEditPage: React.FC = () => {
       const images = Array.isArray(found.images) ? found.images : [];
       const variants = Array.isArray(found.variants) ? found.variants : [];
       const tags = Array.isArray(found.tags) ? found.tags : [];
-      const availableSizes = Array.isArray(found.availableSizes) ? found.availableSizes : [];
-      const availableColors = Array.isArray(found.availableColors) ? found.availableColors : [];
+      const rawSizes = Array.isArray(found.availableSizes)
+        ? found.availableSizes
+        : Array.isArray((found as any).sizes)
+        ? (found as any).sizes
+        : [];
+      const rawColors = Array.isArray(found.availableColors)
+        ? found.availableColors
+        : Array.isArray((found as any).colors)
+        ? (found as any).colors
+        : [];
+
+      const synced =
+        variants.length > 0
+          ? syncFormDataWithVariants(variants, rawColors, rawSizes)
+          : {
+              variants: [],
+              availableSizes: rawSizes,
+              sizes: rawSizes,
+              availableColors: rawColors,
+              colors: rawColors,
+              totalStock: typeof found.totalStock === 'number' ? found.totalStock : 0,
+            };
 
       setFormData({
         ...found,
@@ -353,10 +444,6 @@ export const AdminProductEditPage: React.FC = () => {
         featured: Boolean(found.featured),
         bestseller: Boolean(found.bestseller),
         newArrival: Boolean(found.newArrival),
-        totalStock:
-          typeof found.totalStock === 'number'
-            ? found.totalStock
-            : variants.reduce((acc, v) => acc + (Number(v.stock) || 0), 0),
         lowStockThreshold:
           typeof found.lowStockThreshold === 'number' ? found.lowStockThreshold : 5,
         fabric: found.fabric || '',
@@ -367,9 +454,7 @@ export const AdminProductEditPage: React.FC = () => {
         seoDescription: found.seoDescription || '',
         images,
         thumbnail: found.thumbnail || images[0]?.url || '',
-        availableSizes,
-        availableColors,
-        variants,
+        ...synced,
       });
       setTagInput(tags.join(', '));
       setProductLoaded(true);
@@ -441,31 +526,25 @@ export const AdminProductEditPage: React.FC = () => {
       }
       const variants = Array.isArray(formData.variants) ? formData.variants : [];
       const images = Array.isArray(formData.images) ? formData.images : [];
-      const computedSizes =
+      const synced =
         variants.length > 0
-          ? Array.from(new Set(variants.map((v) => v.size).filter(Boolean)))
-          : Array.isArray(formData.availableSizes)
-          ? formData.availableSizes
-          : [];
-      const computedColors =
-        variants.length > 0
-          ? Array.from(new Set(variants.map((v) => v.color).filter(Boolean))).map((name) => ({
-              name,
-              hex: variants.find((v) => v.color === name)?.colorHex || '#111827',
-            }))
-          : Array.isArray(formData.availableColors)
-          ? formData.availableColors
-          : [];
+          ? syncFormDataWithVariants(variants, formData.availableColors, formData.availableSizes)
+          : {
+              variants: [],
+              availableSizes: Array.isArray(formData.availableSizes) ? formData.availableSizes : [],
+              sizes: Array.isArray(formData.availableSizes) ? formData.availableSizes : [],
+              availableColors: Array.isArray(formData.availableColors) ? formData.availableColors : [],
+              colors: Array.isArray(formData.availableColors) ? formData.availableColors : [],
+              totalStock: typeof formData.totalStock === 'number' ? formData.totalStock : 0,
+            };
 
-      const payload: Partial<DbProduct> = {
+      const payload: Partial<DbProduct> & Record<string, any> = {
         ...formData,
         advanceAmount: Math.max(0, Number(formData.advanceAmount || 0)),
         slug: safeSlug,
         tags: tagsArray,
         images,
-        variants,
-        availableSizes: computedSizes,
-        availableColors: computedColors,
+        ...synced,
         thumbnail: formData.thumbnail || images[0]?.url || '',
       };
 
@@ -495,17 +574,38 @@ export const AdminProductEditPage: React.FC = () => {
       reservedQuantity: 0,
       active: true,
     };
-    setFormData((prev) => ({
-      ...prev,
-      variants: [...(prev.variants || []), newVariant],
-    }));
+    setFormData((prev) => {
+      const nextVariants = [...(prev.variants || []), newVariant];
+      return {
+        ...prev,
+        ...syncFormDataWithVariants(nextVariants, prev.availableColors, prev.availableSizes),
+      };
+    });
   };
 
   const handleRemoveVariant = (index: number) => {
-    setFormData((prev) => ({
-      ...prev,
-      variants: prev.variants?.filter((_, i) => i !== index),
-    }));
+    setFormData((prev) => {
+      const nextVariants = (prev.variants || []).filter((_, i) => i !== index);
+      return {
+        ...prev,
+        ...syncFormDataWithVariants(nextVariants, prev.availableColors, prev.availableSizes),
+      };
+    });
+  };
+
+  const handleVariantChange = (index: number, field: keyof DbProductVariant, value: any) => {
+    setFormData((prev) => {
+      const nextVariants = [...(prev.variants || [])];
+      if (!nextVariants[index]) return prev;
+      nextVariants[index] = {
+        ...nextVariants[index],
+        [field]: value,
+      };
+      return {
+        ...prev,
+        ...syncFormDataWithVariants(nextVariants, prev.availableColors, prev.availableSizes),
+      };
+    });
   };
 
   const loadMediaLibrary = async () => {
@@ -1151,18 +1251,60 @@ export const AdminProductEditPage: React.FC = () => {
         {/* Section 5: Variants & Sizes/Colors */}
         <div className="bg-white rounded-[18px] border border-[#E2E8F0] p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between pb-2 border-b border-[#F1F5F9]">
-            <h3 className="font-black text-sm uppercase text-[#172033]">
-              5. Size & Color Variants (Inventory Matrix)
-            </h3>
+            <div>
+              <h3 className="font-black text-sm uppercase text-[#172033]">
+                5. Size & Color Variants (Inventory Matrix)
+              </h3>
+              <p className="text-[11px] text-[#64748B] mt-0.5">
+                Storefront color swatches and available sizes are automatically derived and synced from these active variants.
+              </p>
+            </div>
             <button
               type="button"
               onClick={handleAddVariant}
-              className="text-xs font-bold text-[#FF8A32] flex items-center gap-1 hover:underline"
+              className="text-xs font-bold text-[#FF8A32] flex items-center gap-1 hover:underline shrink-0"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Variant</span>
             </button>
           </div>
+
+          {/* Live Derived Swatches & Sizes Preview */}
+          {(Array.isArray(formData.availableColors) && formData.availableColors.length > 0) ||
+          (Array.isArray(formData.availableSizes) && formData.availableSizes.length > 0) ? (
+            <div className="p-3 rounded-[12px] bg-[#F8FAFC] border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-bold text-[#64748B] uppercase text-[10px]">
+                  Storefront Swatches ({formData.availableColors?.length || 0}):
+                </span>
+                {formData.availableColors?.map((c) => (
+                  <span
+                    key={c.name}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#E2E8F0] font-bold text-[#172033]"
+                  >
+                    <span
+                      className="w-3 h-3 rounded-full border border-black/15"
+                      style={{ backgroundColor: c.hex }}
+                    />
+                    <span>{c.name}</span>
+                  </span>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-bold text-[#64748B] uppercase text-[10px]">
+                  Sizes ({formData.availableSizes?.length || 0}):
+                </span>
+                {formData.availableSizes?.map((sz) => (
+                  <span
+                    key={sz}
+                    className="px-2 py-0.5 rounded-[6px] bg-white border border-[#E2E8F0] font-extrabold text-[#172033]"
+                  >
+                    {sz}
+                  </span>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <div className="space-y-2">
             {formData.variants?.map((v, idx) => (
@@ -1175,11 +1317,7 @@ export const AdminProductEditPage: React.FC = () => {
                   <input
                     type="text"
                     value={v.size}
-                    onChange={(e) => {
-                      const updated = [...(formData.variants || [])];
-                      updated[idx].size = e.target.value;
-                      setFormData({ ...formData, variants: updated });
-                    }}
+                    onChange={(e) => handleVariantChange(idx, 'size', e.target.value)}
                     className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1 font-bold"
                   />
                 </div>
@@ -1189,11 +1327,7 @@ export const AdminProductEditPage: React.FC = () => {
                   <input
                     type="text"
                     value={v.color}
-                    onChange={(e) => {
-                      const updated = [...(formData.variants || [])];
-                      updated[idx].color = e.target.value;
-                      setFormData({ ...formData, variants: updated });
-                    }}
+                    onChange={(e) => handleVariantChange(idx, 'color', e.target.value)}
                     className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1"
                   />
                 </div>
@@ -1203,11 +1337,7 @@ export const AdminProductEditPage: React.FC = () => {
                   <input
                     type="text"
                     value={v.colorHex}
-                    onChange={(e) => {
-                      const updated = [...(formData.variants || [])];
-                      updated[idx].colorHex = e.target.value;
-                      setFormData({ ...formData, variants: updated });
-                    }}
+                    onChange={(e) => handleVariantChange(idx, 'colorHex', e.target.value)}
                     className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1"
                   />
                 </div>
@@ -1217,11 +1347,7 @@ export const AdminProductEditPage: React.FC = () => {
                   <input
                     type="text"
                     value={v.sku}
-                    onChange={(e) => {
-                      const updated = [...(formData.variants || [])];
-                      updated[idx].sku = e.target.value;
-                      setFormData({ ...formData, variants: updated });
-                    }}
+                    onChange={(e) => handleVariantChange(idx, 'sku', e.target.value)}
                     className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1 text-[11px]"
                   />
                 </div>
@@ -1231,11 +1357,7 @@ export const AdminProductEditPage: React.FC = () => {
                   <input
                     type="number"
                     value={v.stock}
-                    onChange={(e) => {
-                      const updated = [...(formData.variants || [])];
-                      updated[idx].stock = Number(e.target.value);
-                      setFormData({ ...formData, variants: updated });
-                    }}
+                    onChange={(e) => handleVariantChange(idx, 'stock', Number(e.target.value))}
                     className="w-full bg-white border border-[#E2E8F0] rounded-[8px] p-1 font-bold"
                   />
                 </div>

@@ -212,10 +212,16 @@ productRouter.post(
         currency: 'BDT',
         images: Array.isArray(data.images) ? data.images : [],
         thumbnail: data.thumbnail || (Array.isArray(data.images) ? data.images[0]?.url || '' : ''),
-        availableSizes: Array.isArray(data.availableSizes) ? data.availableSizes : ['M', 'L', 'XL'],
+        availableSizes: Array.isArray(data.availableSizes)
+          ? data.availableSizes
+          : Array.isArray(data.sizes)
+          ? data.sizes
+          : [],
         availableColors: Array.isArray(data.availableColors)
           ? data.availableColors
-          : [{ name: 'Onyx Black', hex: '#111827' }],
+          : Array.isArray(data.colors)
+          ? data.colors
+          : [],
         variants,
         totalStock,
         lowStockThreshold: data.lowStockThreshold || 5,

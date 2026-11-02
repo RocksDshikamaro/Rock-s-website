@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
+import { deriveStorefrontProductOptions } from '../../services/productService';
 import { PriceDisplay } from '../ui/PriceDisplay';
 import { Badge } from '../ui/Badge';
-import { Heart, Plus, Check } from 'lucide-react';
+import { Heart, Plus } from 'lucide-react';
 import { getFallbackImage } from '../../utils/formatters';
 
 export interface ProductCardProps {
@@ -23,11 +24,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
   const [isHovered, setIsHovered] = useState(false);
 
   const isFavorite = isInWishlist(product.id);
-  const primaryImage = product.images.find((img) => img.isPrimary)?.url || product.images[0]?.url;
-  const secondaryImage = product.images[1]?.url || primaryImage;
+  const images = Array.isArray(product.images) ? product.images : [];
+  const primaryImage = images.find((img) => img.isPrimary)?.url || images[0]?.url;
+  const secondaryImage = images[1]?.url || primaryImage;
+
+  const { variants, colors, sizes } = useMemo(
+    () => deriveStorefrontProductOptions(product),
+    [product]
+  );
 
   // Determine stock availability across variants
-  const totalStock = product.variants.reduce((acc, v) => acc + v.stock, 0);
+  const totalStock =
+    variants.length > 0 ? variants.reduce((acc, v) => acc + (Number(v.stock) || 0), 0) : 10;
   const isOutOfStock = totalStock <= 0;
 
   const handleWishlistClick = (e: React.MouseEvent) => {
@@ -41,12 +49,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
     e.stopPropagation();
     if (isOutOfStock) return;
 
-    // If product has multiple sizes, open Quick Add modal so customer picks valid size
-    if (product.sizes.length > 1) {
+    // If product has multiple sizes or multiple colors, open Quick Add modal so customer picks valid size & color
+    if (sizes.length > 1 || colors.length > 1) {
       setQuickAddProduct(product);
     } else {
-      // Single size, add directly
-      addToCart(product, product.sizes[0], product.colors[0]?.name || 'Standard');
+      addToCart(product, sizes[0] || 'M', colors[0]?.name || 'Standard', 1, colors[0]?.hex);
     }
   };
 
@@ -124,9 +131,25 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
 
         {/* Product Details */}
         <div className="text-left space-y-1">
-          <p className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider">
-            {displayCategory}
-          </p>
+          <div className="flex items-center justify-between gap-1">
+            <p className="text-[11px] font-semibold text-[#94A3B8] uppercase tracking-wider truncate">
+              {displayCategory}
+            </p>
+            {colors.length > 0 && (
+              <div className="flex items-center gap-1 shrink-0" title={colors.map((c) => c.name).join(', ')}>
+                {colors.slice(0, 4).map((c) => (
+                  <span
+                    key={c.name}
+                    className="w-2.5 h-2.5 rounded-full border border-black/15"
+                    style={{ backgroundColor: c.hex }}
+                  />
+                ))}
+                {colors.length > 4 && (
+                  <span className="text-[9px] font-bold text-[#64748B]">+{colors.length - 4}</span>
+                )}
+              </div>
+            )}
+          </div>
           <Link
             to={`/product/${encodeURIComponent(product.slug || product.id)}`}
             className="block text-sm font-bold text-[#172033] group-hover:text-[#FF8A32] transition-colors line-clamp-1"

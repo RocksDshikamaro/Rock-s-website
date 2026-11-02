@@ -24,6 +24,91 @@ import {
 } from './types';
 import { FirestoreSyncService } from '../services/firestoreSyncService';
 
+export function deriveOptionsFromVariants(
+  variants: DbProductVariant[],
+  existingColorsRaw?: any,
+  existingSizesRaw?: any
+): {
+  availableSizes: string[];
+  availableColors: { name: string; nameBn?: string; hex: string }[];
+} {
+  const existingSizes: string[] = Array.isArray(existingSizesRaw)
+    ? existingSizesRaw
+        .filter((s: any) => typeof s === 'string' && s.trim())
+        .map((s: string) => s.trim())
+    : [];
+
+  const existingColors: { name: string; nameBn?: string; hex: string }[] = Array.isArray(
+    existingColorsRaw
+  )
+    ? existingColorsRaw
+        .filter((c: any) => c !== null && c !== undefined)
+        .map((c: any) =>
+          typeof c === 'string'
+            ? { name: c.trim() || 'Standard', hex: '#111827' }
+            : {
+                name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Standard',
+                ...(typeof c?.nameBn === 'string' && c.nameBn.trim()
+                  ? { nameBn: c.nameBn.trim() }
+                  : {}),
+                hex: typeof c?.hex === 'string' && c.hex.trim() ? c.hex.trim() : '#111827',
+              }
+        )
+    : [];
+
+  const activeVariants = Array.isArray(variants)
+    ? variants.filter((v) => v && typeof v === 'object' && v.active !== false)
+    : [];
+  const sourceVariants =
+    activeVariants.length > 0
+      ? activeVariants
+      : Array.isArray(variants)
+      ? variants.filter((v) => v && typeof v === 'object')
+      : [];
+
+  if (sourceVariants.length === 0) {
+    return {
+      availableSizes: existingSizes,
+      availableColors: existingColors,
+    };
+  }
+
+  const seenSizes = new Set<string>();
+  const derivedSizes: string[] = [];
+  for (const v of sourceVariants) {
+    const sz = typeof v.size === 'string' ? v.size.trim() : '';
+    if (sz && !seenSizes.has(sz)) {
+      seenSizes.add(sz);
+      derivedSizes.push(sz);
+    }
+  }
+
+  const seenColorKeys = new Set<string>();
+  const derivedColors: { name: string; nameBn?: string; hex: string }[] = [];
+  for (const v of sourceVariants) {
+    const colName = typeof v.color === 'string' && v.color.trim() ? v.color.trim() : 'Standard';
+    const key = colName.toLowerCase();
+    if (!seenColorKeys.has(key)) {
+      seenColorKeys.add(key);
+      const existingMatch = existingColors.find((ec) => ec.name.toLowerCase() === key);
+      const hex =
+        typeof v.colorHex === 'string' && v.colorHex.trim()
+          ? v.colorHex.trim()
+          : existingMatch?.hex || '#111827';
+      derivedColors.push({
+        name: colName,
+        ...(existingMatch?.nameBn ? { nameBn: existingMatch.nameBn } : {}),
+        hex,
+      });
+    }
+  }
+
+  return {
+    availableSizes: derivedSizes.length > 0 ? derivedSizes : existingSizes,
+    availableColors: derivedColors.length > 0 ? derivedColors : existingColors,
+  };
+}
+
 export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
   const target: any = raw && typeof raw === 'object' ? raw : {};
   const now = new Date().toISOString();
@@ -127,54 +212,11 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
   const variants: DbProductVariant[] = target.variants;
   const images: DbProductImage[] = target.images;
 
-  const availableSizes: string[] = Array.isArray(target.availableSizes)
-    ? target.availableSizes
-        .filter((s: any) => typeof s === 'string' && s.trim())
-        .map((s: string) => s.trim())
-    : Array.isArray(target.sizes)
-    ? target.sizes
-        .filter((s: any) => typeof s === 'string' && s.trim())
-        .map((s: string) => s.trim())
-    : variants.length > 0
-    ? Array.from(new Set(variants.map((v) => v.size).filter(Boolean)))
-    : [];
-
-  const availableColors: { name: string; nameBn?: string; hex: string }[] = Array.isArray(
-    target.availableColors
-  )
-    ? target.availableColors
-        .filter((c: any) => c !== null && c !== undefined)
-        .map((c: any) =>
-          typeof c === 'string'
-            ? { name: c, hex: '#111827' }
-            : {
-                name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Standard',
-                ...(typeof c?.nameBn === 'string' && c.nameBn.trim()
-                  ? { nameBn: c.nameBn.trim() }
-                  : {}),
-                hex: typeof c?.hex === 'string' && c.hex.trim() ? c.hex.trim() : '#111827',
-              }
-        )
-    : Array.isArray(target.colors)
-    ? target.colors
-        .filter((c: any) => c !== null && c !== undefined)
-        .map((c: any) =>
-          typeof c === 'string'
-            ? { name: c, hex: '#111827' }
-            : {
-                name: typeof c?.name === 'string' && c.name.trim() ? c.name.trim() : 'Standard',
-                ...(typeof c?.nameBn === 'string' && c.nameBn.trim()
-                  ? { nameBn: c.nameBn.trim() }
-                  : {}),
-                hex: typeof c?.hex === 'string' && c.hex.trim() ? c.hex.trim() : '#111827',
-              }
-        )
-    : variants.length > 0
-    ? Array.from(new Set(variants.map((v) => v.color).filter(Boolean))).map((colorName) => ({
-        name: colorName,
-        hex: variants.find((v) => v.color === colorName)?.colorHex || '#111827',
-      }))
-    : [];
+  const { availableSizes, availableColors } = deriveOptionsFromVariants(
+    variants,
+    Array.isArray(target.availableColors) ? target.availableColors : target.colors,
+    Array.isArray(target.availableSizes) ? target.availableSizes : target.sizes
+  );
 
   const tags: string[] = Array.isArray(target.tags)
     ? target.tags
@@ -189,11 +231,14 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
       ? Math.max(0, target.price)
       : Math.max(0, Number(target.basePrice ?? target.price ?? 0) || 0);
 
+  const activeVariants = variants.filter((v) => v && v.active !== false);
   const totalStock =
-    typeof target.totalStock === 'number' && !isNaN(target.totalStock)
-      ? Math.max(0, target.totalStock)
+    activeVariants.length > 0
+      ? activeVariants.reduce((acc, v) => acc + (v.stock || 0), 0)
       : variants.length > 0
       ? variants.reduce((acc, v) => acc + (v.stock || 0), 0)
+      : typeof target.totalStock === 'number' && !isNaN(target.totalStock)
+      ? Math.max(0, target.totalStock)
       : Math.max(0, Number(target.stock ?? 0) || 0);
 
   const rawStatus = typeof target.status === 'string' ? target.status.toLowerCase().trim() : 'active';
@@ -251,7 +296,9 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
   target.images = images;
   target.thumbnail = thumbnail;
   target.availableSizes = availableSizes;
+  target.sizes = availableSizes;
   target.availableColors = availableColors;
+  target.colors = availableColors;
   target.variants = variants;
   target.totalStock = totalStock;
   target.lowStockThreshold =
@@ -447,11 +494,12 @@ class RocksDatabase {
           }
         }
 
-        // 2. Products: load from Firestore if non-empty and normalize every product; only seed if Firestore is empty
+        // 2. Products: load from Firestore if non-empty, normalize every product (rebuilding colors/sizes from variants), and persist normalized lists back to Firestore; only seed if Firestore is empty
         if (cloud.products.length > 0) {
           this.data.products = cloud.products
             .filter(Boolean)
             .map((p, idx) => normalizeProduct(p, idx));
+          await FirestoreSyncService.syncAllProducts(this.data.products);
         } else if (this.data.products.length > 0) {
           this.data.products = this.data.products
             .filter(Boolean)
@@ -1672,34 +1720,22 @@ class RocksDatabase {
         currency: 'BDT',
         images: Array.isArray(productData.images) ? productData.images : [],
         thumbnail: productData.thumbnail || 'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800',
-        availableSizes: (Array.isArray(productData.availableSizes) && productData.availableSizes.length > 0)
-          ? productData.availableSizes
-          : (Array.isArray((productData as any).sizes) && (productData as any).sizes.length > 0)
+        availableSizes:
+          Array.isArray(productData.availableSizes)
+            ? productData.availableSizes
+            : Array.isArray((productData as any).sizes)
             ? (productData as any).sizes
-            : (Array.isArray(productData.variants) && productData.variants.length > 0)
-              ? Array.from(new Set(productData.variants.map((v) => v.size)))
-              : ['M', 'L', 'XL'],
-        availableColors: (Array.isArray(productData.availableColors) && productData.availableColors.length > 0)
-          ? productData.availableColors
-          : (Array.isArray((productData as any).colors) && (productData as any).colors.length > 0)
+            : [],
+        availableColors:
+          Array.isArray(productData.availableColors)
+            ? productData.availableColors
+            : Array.isArray((productData as any).colors)
             ? (productData as any).colors
-            : (Array.isArray(productData.variants) && productData.variants.length > 0)
-              ? Array.from(new Set(productData.variants.map((v) => v.color))).map((c) => ({ name: c, hex: '#111827' }))
-              : [{ name: 'Black', hex: '#111827' }],
-        variants: (Array.isArray(productData.variants) && productData.variants.length > 0)
+            : [],
+        variants: Array.isArray(productData.variants)
           ? productData.variants
-          : ['M', 'L', 'XL'].map((s) => ({
-              variantId: `v-${productData.sku || 'sku'}-${s.toLowerCase()}`,
-              productId: id,
-              size: s,
-              color: 'Black',
-              colorHex: '#111827',
-              sku: `${productData.sku || 'SKU'}-${s}`,
-              stock: 15,
-              reservedQuantity: 0,
-              active: true,
-            })),
-        totalStock: productData.totalStock || 25,
+          : [],
+        totalStock: productData.totalStock ?? 0,
         lowStockThreshold: productData.lowStockThreshold || 5,
         tags: Array.isArray(productData.tags) ? productData.tags : ['streetwear'],
         featured: Boolean(productData.featured),

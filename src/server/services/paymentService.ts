@@ -286,6 +286,12 @@ export class PaymentService {
 
       // Send confirmed notification
       NotificationService.sendPaymentConfirmed(order, params.transactionId).catch(console.error);
+      NotificationService.sendTelegramPaymentStatusChanged(
+        order,
+        'paid',
+        `${params.provider.toUpperCase()} Webhook`,
+        `Verified TxID: ${params.transactionId}`
+      ).catch(console.error);
 
       return {
         success: true,
@@ -306,6 +312,13 @@ export class PaymentService {
       timestamp: now,
       updatedBy: `${params.provider.toUpperCase()} Webhook`,
     });
+
+    NotificationService.sendTelegramPaymentStatusChanged(
+      order,
+      failureStatus,
+      `${params.provider.toUpperCase()} Webhook`,
+      `Transaction status: ${params.status}`
+    ).catch(console.error);
 
     return {
       success: false,

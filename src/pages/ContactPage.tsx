@@ -192,7 +192,7 @@ export const ContactPage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <Input
                     label={language === 'bn' ? 'আপনার নাম *' : 'Your Name *'}
-                    placeholder="Tanvir Ahmed"
+                    placeholder={language === 'bn' ? 'যেমন: সৌরভ ইসলাম' : 'e.g. Showrav Islam'}
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     required
@@ -210,7 +210,7 @@ export const ContactPage: React.FC = () => {
                   <Input
                     label={language === 'bn' ? 'ইমেইল' : 'Email Address'}
                     type="email"
-                    placeholder="tanvir@example.com"
+                    placeholder="showrav@example.com"
                     value={formData.email}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                   />

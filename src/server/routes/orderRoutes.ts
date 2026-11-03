@@ -356,6 +356,11 @@ orderRouter.post('/', orderCreationRateLimiter, (req: Request, res: Response) =>
     console.error('[Notification Error]:', err);
   });
 
+  // Asynchronously notify store owner via Telegram Bot API
+  NotificationService.sendTelegramOrderCreated(result.order).catch((err) => {
+    console.error('[Telegram Order Notification Error]:', err);
+  });
+
   // Automatically sync order to Google Sheet in background
   GoogleSheetsOrderSyncService.syncOrder(result.order).catch((err) => {
     console.error('[Google Sheets Order Sync Error]:', err);
@@ -505,6 +510,13 @@ orderRouter.patch(
       console.error('[Notification Error]:', err);
     });
 
+    // Notify owner via Telegram when an order is cancelled
+    if (status === 'cancelled') {
+      NotificationService.sendTelegramOrderCancelled(updated, note, req.admin!.name).catch((err) => {
+        console.error('[Telegram Cancellation Notification Error]:', err);
+      });
+    }
+
     return res.json({ success: true, order: updated });
   }
 );
@@ -538,6 +550,15 @@ orderRouter.patch(
       targetId: id,
       details: { orderNumber: updated.orderNumber, paymentStatus },
       timestamp: new Date().toISOString(),
+    });
+
+    // Notify owner via Telegram when payment status changes
+    NotificationService.sendTelegramPaymentStatusChanged(
+      updated,
+      paymentStatus,
+      req.admin!.name
+    ).catch((err) => {
+      console.error('[Telegram Payment Status Notification Error]:', err);
     });
 
     return res.json({ success: true, order: updated });

@@ -773,9 +773,9 @@ export function getInitialSeedData() {
   const customers: DbCustomer[] = [
     {
       id: 'cust-01',
-      displayName: 'Tanvir Ahmed',
+      displayName: 'Showrav Islam',
       phone: '01712345678',
-      email: 'tanvir@example.com',
+      email: 'showrav@example.com',
       district: 'Dhaka',
       city: 'Uttara',
       addressLine: 'House 14, Road 7, Sector 3, Uttara Model Town, Dhaka',
@@ -807,9 +807,9 @@ export function getInitialSeedData() {
       id: 'ord-849201',
       orderNumber: 'RCK-849201',
       customerId: 'cust-01',
-      customerName: 'Tanvir Ahmed',
+      customerName: 'Showrav Islam',
       customerPhone: '01712345678',
-      customerEmail: 'tanvir@example.com',
+      customerEmail: 'showrav@example.com',
       shippingAddress: 'House 14, Road 7, Sector 3, Uttara, Dhaka-1230',
       district: 'Dhaka',
       cityOrArea: 'Uttara',

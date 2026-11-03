@@ -6,6 +6,7 @@
 import { Router, Request, Response } from 'express';
 import { db } from '../db/database';
 import { PaymentService } from '../services/paymentService';
+import { NotificationService } from '../services/notificationService';
 import { requireAdminAuth, requireRole, AuthenticatedRequest } from '../middleware/auth';
 
 export const paymentRouter = Router();
@@ -158,6 +159,17 @@ paymentRouter.post(
       return res.status(400).json({ success: false, error: result.error });
     }
 
+    if (result.order) {
+      NotificationService.sendTelegramPaymentStatusChanged(
+        result.order,
+        result.order.paymentStatus,
+        req.admin!.name,
+        notes || 'Cash on Delivery collected'
+      ).catch((err) => {
+        console.error('[Telegram COD Notification Error]:', err);
+      });
+    }
+
     return res.json({
       success: true,
       message: 'Cash on Delivery payment recorded successfully.',
@@ -191,6 +203,17 @@ paymentRouter.post(
       return res.status(400).json({ success: false, error: result.error });
     }
 
+    if (result.order) {
+      NotificationService.sendTelegramPaymentStatusChanged(
+        result.order,
+        result.order.paymentStatus,
+        req.admin!.name,
+        `Refunded ৳${amount}: ${reason.trim()}`
+      ).catch((err) => {
+        console.error('[Telegram Refund Notification Error]:', err);
+      });
+    }
+
     return res.json({
       success: true,
       message: `Refund of ৳${amount} issued successfully.`,
@@ -219,6 +242,16 @@ paymentRouter.post(
     const result = db.cancelOrder(id, reason.trim(), req.admin!.name);
     if (!result.success) {
       return res.status(400).json({ success: false, error: result.error });
+    }
+
+    if (result.order) {
+      NotificationService.sendTelegramOrderCancelled(
+        result.order,
+        reason.trim(),
+        req.admin!.name
+      ).catch((err) => {
+        console.error('[Telegram Cancel Notification Error]:', err);
+      });
     }
 
     return res.json({

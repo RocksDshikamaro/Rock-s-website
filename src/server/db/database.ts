@@ -22,7 +22,7 @@ import {
   DbSheetImportHistoryItem,
   DbStoreSettings,
 } from './types';
-import { FirestoreSyncService } from '../services/firestoreSyncService';
+import { FirestoreSyncService, isTestEnvironment } from '../services/firestoreSyncService';
 import {
   isValidHexColor,
   normalizeColorImagesMap,
@@ -614,15 +614,28 @@ class RocksDatabase {
   private data: StoreData;
   private isLoaded: boolean = false;
   private hydrationPromise: Promise<void> | null = null;
+  private readonly inMemoryOnly: boolean;
 
   constructor() {
+    this.inMemoryOnly = isTestEnvironment();
     this.dataDir = path.resolve(process.cwd(), 'data');
     this.filePath = path.join(this.dataDir, 'rocks_store.json');
     this.data = getInitialSeedData();
     this.init();
   }
 
+  public isInMemoryTestMode(): boolean {
+    return this.inMemoryOnly;
+  }
+
   private init() {
+    if (this.inMemoryOnly) {
+      this.data = getInitialSeedData();
+      this.data.products = this.data.products.map((p, idx) => normalizeProduct(p, idx));
+      this.isLoaded = true;
+      return;
+    }
+
     try {
       if (!fs.existsSync(this.dataDir)) {
         fs.mkdirSync(this.dataDir, { recursive: true });
@@ -901,8 +914,10 @@ class RocksDatabase {
 
   /**
    * Atomic file save using temp file + rename
+   * Disabled in test mode so automated tests stay 100% in-memory.
    */
   private saveSync() {
+    if (this.inMemoryOnly) return;
     try {
       const tempPath = `${this.filePath}.${Date.now()}.tmp`;
       fs.writeFileSync(tempPath, JSON.stringify(this.data, null, 2), 'utf-8');

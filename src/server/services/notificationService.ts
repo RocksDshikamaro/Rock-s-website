@@ -6,7 +6,7 @@
 import { DbOrder } from '../db/types';
 
 export interface NotificationResult {
-  channel: 'email' | 'sms';
+  channel: 'email' | 'sms' | 'telegram';
   recipient: string;
   success: boolean;
   messageId?: string;
@@ -15,6 +15,242 @@ export interface NotificationResult {
 }
 
 export class NotificationService {
+  private static hasLoggedMissingTelegramConfig = false;
+
+  /**
+   * Escape user-supplied text for safe inclusion in Telegram HTML messages
+   */
+  static escapeTelegramHtml(text: unknown): string {
+    if (text === null || text === undefined) return '';
+    return String(text)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Format an ISO timestamp in Bangladesh time (Asia/Dhaka)
+   */
+  static formatOrderTimestamp(isoString?: string): string {
+    const date = isoString ? new Date(isoString) : new Date();
+    if (Number.isNaN(date.getTime())) {
+      return String(isoString || new Date().toISOString());
+    }
+    try {
+      return new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Dhaka',
+        year: 'numeric',
+        month: 'short',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      }).format(date) + ' (BDT)';
+    } catch {
+      return date.toISOString();
+    }
+  }
+
+  /**
+   * Format the Telegram message for a newly created order
+   */
+  static formatTelegramOrderCreatedMessage(order: DbOrder): string {
+    const esc = this.escapeTelegramHtml.bind(this);
+    const itemsLines = (Array.isArray(order.items) ? order.items : [])
+      .map((item) => {
+        const name = esc(item.productName || 'Item');
+        const color = esc(item.color || 'N/A');
+        const size = esc(item.size || 'N/A');
+        const qty = Number(item.quantity) || 1;
+        const price = Number(item.totalPrice ?? (Number(item.unitPrice) || 0) * qty);
+        return `• ${name} — Color: <b>${color}</b>, Size: <b>${size}</b>, Qty: <b>${qty}</b> (৳${price})`;
+      })
+      .join('\n');
+
+    const advanceAmount = Number(order.advanceAmount ?? 0);
+    const dueAmount = Number(order.dueAmount ?? Math.max(0, (Number(order.totalAmount) || 0) - advanceAmount));
+
+    const lines: string[] = [
+      `🛍️ <b>NEW ORDER RECEIVED</b>`,
+      `<b>Order:</b> #${esc(order.orderNumber)}`,
+      `<b>Customer:</b> ${esc(order.customerName)}`,
+      `<b>Phone:</b> ${esc(order.customerPhone)}`,
+      `<b>Address:</b> ${esc(order.district)}, ${esc(order.cityOrArea)} — ${esc(order.shippingAddress)}`,
+    ];
+
+    if (order.deliveryNotes) {
+      lines.push(`<b>Notes:</b> ${esc(order.deliveryNotes)}`);
+    }
+
+    lines.push(
+      `<b>Items:</b>`,
+      itemsLines || '• (No items listed)',
+      `<b>Total:</b> ৳${Number(order.totalAmount) || 0}`,
+      `<b>Payment Method:</b> ${esc((order.paymentMethod || 'cod').toUpperCase())} (${esc(order.paymentStatus || 'unpaid')})`,
+      `<b>Advance Amount:</b> ৳${advanceAmount} (Due: ৳${dueAmount})`
+    );
+
+    if (order.transactionId) {
+      lines.push(`<b>TrxID:</b> ${esc(order.transactionId)}`);
+    }
+    if (order.senderPhone) {
+      lines.push(`<b>Sender Number:</b> ${esc(order.senderPhone)}`);
+    }
+
+    lines.push(`<b>Time:</b> ${esc(this.formatOrderTimestamp(order.createdAt))}`);
+    return lines.join('\n');
+  }
+
+  /**
+   * Format the Telegram message when an order is cancelled
+   */
+  static formatTelegramOrderCancelledMessage(order: DbOrder, reason?: string, cancelledBy?: string): string {
+    const esc = this.escapeTelegramHtml.bind(this);
+    const lines: string[] = [
+      `🚫 <b>ORDER CANCELLED</b>`,
+      `<b>Order:</b> #${esc(order.orderNumber)}`,
+      `<b>Customer:</b> ${esc(order.customerName)} (${esc(order.customerPhone)})`,
+      `<b>Total:</b> ৳${Number(order.totalAmount) || 0}`,
+    ];
+    if (reason) {
+      lines.push(`<b>Reason:</b> ${esc(reason)}`);
+    }
+    if (cancelledBy) {
+      lines.push(`<b>Cancelled By:</b> ${esc(cancelledBy)}`);
+    }
+    lines.push(`<b>Time:</b> ${esc(this.formatOrderTimestamp(new Date().toISOString()))}`);
+    return lines.join('\n');
+  }
+
+  /**
+   * Format the Telegram message when an order's payment status changes
+   */
+  static formatTelegramPaymentStatusChangedMessage(
+    order: DbOrder,
+    newPaymentStatus: string,
+    updatedBy?: string,
+    note?: string
+  ): string {
+    const esc = this.escapeTelegramHtml.bind(this);
+    const lines: string[] = [
+      `💳 <b>PAYMENT STATUS UPDATED</b>`,
+      `<b>Order:</b> #${esc(order.orderNumber)}`,
+      `<b>Customer:</b> ${esc(order.customerName)} (${esc(order.customerPhone)})`,
+      `<b>Method:</b> ${esc((order.paymentMethod || 'cod').toUpperCase())}`,
+      `<b>New Payment Status:</b> <b>${esc(newPaymentStatus.toUpperCase())}</b>`,
+      `<b>Total:</b> ৳${Number(order.totalAmount) || 0} (Advance: ৳${Number(order.advanceAmount ?? 0)})`,
+    ];
+    if (order.transactionId) {
+      lines.push(`<b>TrxID:</b> ${esc(order.transactionId)}`);
+    }
+    if (order.senderPhone) {
+      lines.push(`<b>Sender Number:</b> ${esc(order.senderPhone)}`);
+    }
+    if (note) {
+      lines.push(`<b>Note:</b> ${esc(note)}`);
+    }
+    if (updatedBy) {
+      lines.push(`<b>Updated By:</b> ${esc(updatedBy)}`);
+    }
+    lines.push(`<b>Time:</b> ${esc(this.formatOrderTimestamp(new Date().toISOString()))}`);
+    return lines.join('\n');
+  }
+
+  /**
+   * Send a Telegram message using TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from environment variables.
+   * Never throws; logs errors and skips silently (logging once) when env vars are missing.
+   */
+  static async sendTelegramMessage(htmlText: string): Promise<NotificationResult> {
+    const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
+    const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
+
+    if (!botToken || !chatId) {
+      if (!this.hasLoggedMissingTelegramConfig) {
+        this.hasLoggedMissingTelegramConfig = true;
+        console.log(
+          '[NotificationService] TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set; skipping Telegram notifications.'
+        );
+      }
+      return {
+        channel: 'telegram',
+        recipient: 'unconfigured',
+        success: false,
+        simulated: true,
+      };
+    }
+
+    try {
+      const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: htmlText,
+          parse_mode: 'HTML',
+          disable_web_page_preview: true,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (!response.ok) {
+        const errBody = await response.text().catch(() => '');
+        console.error(
+          `[NotificationService] Telegram API error (${response.status}): ${errBody.slice(0, 300)}`
+        );
+        return {
+          channel: 'telegram',
+          recipient: chatId,
+          success: false,
+          error: `HTTP ${response.status}`,
+        };
+      }
+
+      const data = (await response.json().catch(() => ({}))) as any;
+      return {
+        channel: 'telegram',
+        recipient: chatId,
+        success: true,
+        messageId: data?.result?.message_id ? String(data.result.message_id) : `tg-${Date.now()}`,
+        simulated: false,
+      };
+    } catch (err: any) {
+      console.error('[NotificationService] Failed to send Telegram notification:', err?.message || err);
+      return {
+        channel: 'telegram',
+        recipient: chatId,
+        success: false,
+        error: err?.message || 'Telegram request failed',
+      };
+    }
+  }
+
+  static async sendTelegramOrderCreated(order: DbOrder): Promise<NotificationResult> {
+    return this.sendTelegramMessage(this.formatTelegramOrderCreatedMessage(order));
+  }
+
+  static async sendTelegramOrderCancelled(
+    order: DbOrder,
+    reason?: string,
+    cancelledBy?: string
+  ): Promise<NotificationResult> {
+    return this.sendTelegramMessage(this.formatTelegramOrderCancelledMessage(order, reason, cancelledBy));
+  }
+
+  static async sendTelegramPaymentStatusChanged(
+    order: DbOrder,
+    newPaymentStatus: string,
+    updatedBy?: string,
+    note?: string
+  ): Promise<NotificationResult> {
+    return this.sendTelegramMessage(
+      this.formatTelegramPaymentStatusChangedMessage(order, newPaymentStatus, updatedBy, note)
+    );
+  }
+
   /**
    * Send Order Placed notification (Email & SMS)
    */

@@ -29,6 +29,23 @@ import {
 let adminDb: Firestore | null = null;
 let syncAvailable = true;
 
+/**
+ * Returns true whenever code is running inside the Node test runner or with NODE_ENV=test / ROCKS_TEST_MODE=true.
+ * When true, all cloud Firestore and Firebase Storage operations are strictly disabled so tests
+ * use only in-memory data and NEVER read from or write to any real cloud database.
+ */
+export function isTestEnvironment(): boolean {
+  return (
+    process.env.NODE_ENV === 'test' ||
+    process.env.ROCKS_TEST_MODE === 'true' ||
+    Boolean(process.env.NODE_TEST_CONTEXT) ||
+    process.execArgv.some((arg) => arg === '--test' || arg.startsWith('--test-')) ||
+    process.argv.some(
+      (arg) => arg === '--test' || arg.endsWith('.test.ts') || arg.endsWith('.test.js')
+    )
+  );
+}
+
 function parseServiceAccountFromEnv(raw: string): Record<string, any> {
   const trimmed = raw.trim();
   let jsonStr = trimmed;
@@ -46,6 +63,9 @@ function parseServiceAccountFromEnv(raw: string): Record<string, any> {
 }
 
 function getAdminApp(): App | null {
+  if (isTestEnvironment()) {
+    return null;
+  }
   try {
     const projectId = process.env.FIREBASE_PROJECT_ID || firebaseConfig.projectId;
     const storageBucket = process.env.FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket;
@@ -72,6 +92,7 @@ function getAdminApp(): App | null {
 }
 
 function getAdminFirestore(): Firestore | null {
+  if (isTestEnvironment()) return null;
   if (!syncAvailable) return null;
   if (adminDb) return adminDb;
 

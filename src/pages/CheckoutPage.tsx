@@ -243,7 +243,7 @@ export const CheckoutPage: React.FC = () => {
             <div className="space-y-3.5">
               <Input
                 label={language === 'bn' ? 'আপনার সম্পূর্ণ নাম *' : 'Full Name *'}
-                placeholder="যেমন: তানভীর হোসেন"
+                placeholder={language === 'bn' ? 'যেমন: সৌরভ ইসলাম' : 'e.g. Showrav Islam'}
                 value={formData.fullName}
                 onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
                 error={errors.fullName}
@@ -829,7 +829,7 @@ export const CheckoutPage: React.FC = () => {
         </div>
       </Modal>
 
-      {/* Confirmation Modal with WhatsApp Notification Alert */}
+      {/* Confirmation Modal */}
       {submittedOrderSummary && (
         <Modal
           isOpen={orderModalOpen}
@@ -853,6 +853,11 @@ export const CheckoutPage: React.FC = () => {
               </h3>
               <p className="text-xs text-[#64748B] mt-1">
                 Order ID: <strong className="text-[#172033] font-mono text-sm">{submittedOrderSummary.orderId}</strong>
+              </p>
+              <p className="text-xs text-[#15803D] font-bold mt-2 bg-[#F0FDF4] border border-[#BBF7D0] rounded-[10px] px-3 py-2">
+                {language === 'bn'
+                  ? 'আপনার অর্ডারটি আমাদের সিস্টেমে স্বয়ংক্রিয়ভাবে গৃহীত হয়েছে! আমাদের টিম শীঘ্রই অর্ডারটি প্রসেস করবে।'
+                  : 'Your order has already been received automatically! Our team will process it shortly.'}
               </p>
             </div>
 
@@ -901,38 +906,8 @@ export const CheckoutPage: React.FC = () => {
               )}
             </div>
 
-            {/* Immediate Admin WhatsApp Notification Button */}
-            <div className="space-y-2 pt-1">
-              <a
-                href={`https://wa.me/88${BUSINESS_WHATSAPP}?text=${encodeURIComponent(
-                  `অর্ডার কনফার্মেশন রিকোয়েস্ট:\n` +
-                  `অর্ডার আইডি: ${submittedOrderSummary.orderId}\n` +
-                  `কাস্টমার: ${submittedOrderSummary.address.fullName} (${submittedOrderSummary.address.phone})\n` +
-                  `ঠিকানা: ${submittedOrderSummary.address.address}, ${submittedOrderSummary.address.city}, ${submittedOrderSummary.address.district}\n` +
-                  `মোট বিল: ৳${submittedOrderSummary.total}\n` +
-                  (submittedOrderSummary.advanceAmount > 0
-                    ? `অগ্রিম প্রদান: ৳${submittedOrderSummary.advanceAmount}\n` +
-                      `ডেলিভারিতে প্রদেয়: ৳${submittedOrderSummary.dueAmount}\n` +
-                      `পেমেন্ট মেথড: ${submittedOrderSummary.wallet.toUpperCase()} (Send Money)\n` +
-                      `প্রেরক নম্বর: ${submittedOrderSummary.senderPhone}\n` +
-                      `TrxID: ${submittedOrderSummary.transactionId}`
-                    : `পেমেন্ট: ১০০% ক্যাশ অন ডেলিভারি (ডেলিভারিতে প্রদেয়: ৳${submittedOrderSummary.total})`)
-                )}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-[14px] bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-black shadow-lg shadow-[#16A34A]/25 transition-all"
-              >
-                <MessageCircle className="w-5 h-5" />
-                <span>📱 হোয়াটসঅ্যাপে অ্যাডমিনকে নোটিফিকেশন পাঠান</span>
-              </a>
-
-              <p className="text-[11px] text-[#64748B]">
-                WhatsApp-এ পাঠানো হলে অ্যাডমিন সরাসরি দ্রুততম সময়ে অর্ডার ভেরিফাই করে কনফার্ম করবেন।
-              </p>
-            </div>
-
             <Button
-              variant="outline"
+              variant="primary"
               size="md"
               className="w-full font-bold"
               onClick={() => {
@@ -942,6 +917,25 @@ export const CheckoutPage: React.FC = () => {
             >
               {language === 'bn' ? 'অর্ডার ট্র্যাকিং পেজে যান' : 'Go to Order Tracking'}
             </Button>
+
+            {/* Optional WhatsApp Contact Us Link */}
+            <div className="pt-1 border-t border-[#E2E8F0]">
+              <a
+                href={`https://wa.me/88${BUSINESS_WHATSAPP}?text=${encodeURIComponent(
+                  `হ্যালো ROCK'S, আমার অর্ডার আইডি: ${submittedOrderSummary.orderId} (${submittedOrderSummary.address.fullName}, ${submittedOrderSummary.address.phone})`
+                )}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#16A34A] hover:text-[#15803D] hover:underline py-1 transition-colors"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>
+                  {language === 'bn'
+                    ? 'কোনো প্রশ্ন থাকলে হোয়াটসঅ্যাপে যোগাযোগ করুন (ঐচ্ছিক)'
+                    : 'Contact us on WhatsApp (Optional)'}
+                </span>
+              </a>
+            </div>
           </div>
         </Modal>
       )}

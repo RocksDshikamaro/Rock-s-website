@@ -765,5 +765,38 @@ describe('ROCKS SHOP Backend & Database Engine Tests', () => {
       db.deleteProduct(mixedProdId);
     }
   });
+
+  test('13. Automated tests run strictly in-memory and never read from or write to cloud Firestore', async () => {
+    const { FirestoreSyncService, isTestEnvironment } = await import('../services/firestoreSyncService');
+    assert.equal(isTestEnvironment(), true, 'isTestEnvironment() must be true during test runs');
+    assert.equal(db.isInMemoryTestMode(), true, 'RocksDatabase must run in pure in-memory mode during tests');
+
+    // Even if FIREBASE_SERVICE_ACCOUNT_JSON is set in the environment, FirestoreSyncService must refuse to connect
+    const prevCreds = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+    process.env.FIREBASE_SERVICE_ACCOUNT_JSON = JSON.stringify({
+      type: 'service_account',
+      project_id: 'test-project-never-connect',
+      private_key: '-----BEGIN PRIVATE KEY-----\nMIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQC\n-----END PRIVATE KEY-----\n',
+      client_email: 'test@test-project.iam.gserviceaccount.com',
+    });
+
+    try {
+      const cloudRes = await FirestoreSyncService.loadAllFromFirestore();
+      assert.equal(
+        cloudRes.connected,
+        false,
+        'FirestoreSyncService.loadAllFromFirestore() must never connect to cloud Firestore during tests'
+      );
+      assert.equal(cloudRes.products.length, 0);
+      assert.equal(cloudRes.orders.length, 0);
+      assert.equal(cloudRes.customers.length, 0);
+    } finally {
+      if (prevCreds !== undefined) {
+        process.env.FIREBASE_SERVICE_ACCOUNT_JSON = prevCreds;
+      } else {
+        delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+      }
+    }
+  });
 });
 

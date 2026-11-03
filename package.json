@@ -7,7 +7,7 @@
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "NODE_ENV=production tsx server.ts",
-    "test": "node --import tsx --test src/server/tests/*.test.ts",
+    "test": "NODE_ENV=test ROCKS_TEST_MODE=true node --import tsx --test src/server/tests/*.test.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"

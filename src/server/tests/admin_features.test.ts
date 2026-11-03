@@ -9,6 +9,7 @@ import bcrypt from 'bcryptjs';
 import { db } from '../db/database';
 import { GoogleSheetsOrderSyncService } from '../services/googleSheetsOrderSyncService';
 import { HtmlExportService } from '../services/htmlExportService';
+import { NotificationService } from '../services/notificationService';
 import { DbOrder } from '../db/types';
 
 describe('ROCKS SHOP — Admin Password Change, Google Sheets Order Sync & HTML Export Tests', () => {
@@ -49,9 +50,9 @@ describe('ROCKS SHOP — Admin Password Change, Google Sheets Order Sync & HTML 
     const mockOrder: DbOrder = {
       id: 'ord-test-sheets-01',
       orderNumber: 'RCK-SHEET-8899',
-      customerName: 'Tanvir Hossain',
+      customerName: 'Showrav Islam',
       customerPhone: '01812345678',
-      customerEmail: 'tanvir@example.com',
+      customerEmail: 'showrav@example.com',
       shippingAddress: 'House 12, Road 4, Dhanmondi',
       district: 'Dhaka',
       cityOrArea: 'Dhanmondi',
@@ -87,7 +88,7 @@ describe('ROCKS SHOP — Admin Password Change, Google Sheets Order Sync & HTML 
     const row = GoogleSheetsOrderSyncService.formatOrderForSheet(mockOrder);
 
     assert.equal(row.order_number, 'RCK-SHEET-8899');
-    assert.equal(row.customer_name, 'Tanvir Hossain');
+    assert.equal(row.customer_name, 'Showrav Islam');
     assert.equal(row.customer_phone, '01812345678');
     assert.equal(row.total_amount, 2360);
     assert.equal(row.total_items_count, 2);
@@ -138,5 +139,96 @@ describe('ROCKS SHOP — Admin Password Change, Google Sheets Order Sync & HTML 
     const ordersHtml = HtmlExportService.generateOrdersReportHtml();
     assert.ok(ordersHtml.includes("ROCK'S — Customer Orders Master Ledger"));
     assert.ok(ordersHtml.includes('<table'));
+  });
+
+  // Test 7: Telegram Order Notification Formatting & Special Character Escaping
+  test('7. Formats Telegram order messages with all required fields and escapes HTML characters', async () => {
+    const mockOrder: DbOrder = {
+      id: 'ord-tg-test-01',
+      orderNumber: 'RCK-TG-9001',
+      customerName: 'Showrav <script>&"Islam"',
+      customerPhone: '01711223344',
+      customerEmail: 'showrav@example.com',
+      shippingAddress: 'Flat #4B & 5A, Road <12>, Banani',
+      district: 'Dhaka',
+      cityOrArea: 'Banani',
+      deliveryNotes: 'Call before <delivery> & leave at gate',
+      subtotal: 2900,
+      deliveryCharge: 70,
+      discountAmount: 0,
+      totalAmount: 2970,
+      advanceAmount: 200,
+      dueAmount: 2770,
+      transactionId: 'TRX998877<A>',
+      senderPhone: '01799887766',
+      currency: 'BDT',
+      paymentMethod: 'bkash',
+      paymentStatus: 'pending',
+      fulfillmentStatus: 'unfulfilled',
+      orderStatus: 'pending',
+      items: [
+        {
+          productId: 'p-1',
+          productName: 'Itachi Heavy Hoodie & Tee <Limited>',
+          productSlug: 'itachi-heavy-hoodie',
+          sku: 'RCK-HD01-BLK-XL',
+          size: 'XL',
+          color: 'Onyx Black',
+          unitPrice: 1450,
+          quantity: 2,
+          totalPrice: 2900,
+          imageUrl: 'https://images.unsplash.com/photo-1556821840-3a63f95609a7?w=800',
+        },
+      ],
+      statusHistory: [],
+      createdAt: '2026-04-19T12:30:00.000Z',
+      updatedAt: '2026-04-19T12:30:00.000Z',
+    };
+
+    const msg = NotificationService.formatTelegramOrderCreatedMessage(mockOrder);
+
+    // Required fields check
+    assert.ok(msg.includes('#RCK-TG-9001'), 'Includes order number');
+    assert.ok(msg.includes('01711223344'), 'Includes customer phone');
+    assert.ok(msg.includes('Dhaka, Banani'), 'Includes district and area');
+    assert.ok(msg.includes('Onyx Black'), 'Includes item color');
+    assert.ok(msg.includes('XL'), 'Includes item size');
+    assert.ok(msg.includes('Qty: <b>2</b>'), 'Includes item quantity');
+    assert.ok(msg.includes('৳2970'), 'Includes total amount');
+    assert.ok(msg.includes('BKASH'), 'Includes payment method');
+    assert.ok(msg.includes('৳200'), 'Includes advance amount');
+    assert.ok(msg.includes('01799887766'), 'Includes sender phone');
+    assert.ok(msg.includes('Time:'), 'Includes timestamp');
+
+    // Special characters must be escaped so customer text cannot break HTML parse_mode
+    assert.ok(!msg.includes('<script>'), 'Raw <script> tag must be escaped');
+    assert.ok(msg.includes('Showrav &lt;script&gt;&amp;&quot;Islam&quot;'), 'Customer name HTML entities are escaped');
+    assert.ok(msg.includes('Flat #4B &amp; 5A, Road &lt;12&gt;, Banani'), 'Shipping address HTML entities are escaped');
+    assert.ok(msg.includes('TRX998877&lt;A&gt;'), 'Transaction ID HTML entities are escaped');
+
+    // Cancellation & payment status formatters also include order details and escape characters
+    const cancelMsg = NotificationService.formatTelegramOrderCancelledMessage(mockOrder, 'Customer <cancelled> & reordered', 'Admin');
+    assert.ok(cancelMsg.includes('ORDER CANCELLED'));
+    assert.ok(cancelMsg.includes('#RCK-TG-9001'));
+    assert.ok(cancelMsg.includes('Customer &lt;cancelled&gt; &amp; reordered'));
+
+    const paymentMsg = NotificationService.formatTelegramPaymentStatusChangedMessage(mockOrder, 'paid', 'Admin', 'Verified <bKash>');
+    assert.ok(paymentMsg.includes('PAYMENT STATUS UPDATED'));
+    assert.ok(paymentMsg.includes('PAID'));
+    assert.ok(paymentMsg.includes('Verified &lt;bKash&gt;'));
+
+    // When TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID are missing, sendTelegramOrderCreated skips silently without throwing
+    const prevToken = process.env.TELEGRAM_BOT_TOKEN;
+    const prevChat = process.env.TELEGRAM_CHAT_ID;
+    delete process.env.TELEGRAM_BOT_TOKEN;
+    delete process.env.TELEGRAM_CHAT_ID;
+    try {
+      const sendRes = await NotificationService.sendTelegramOrderCreated(mockOrder);
+      assert.equal(sendRes.success, false);
+      assert.equal(sendRes.simulated, true);
+    } finally {
+      if (prevToken !== undefined) process.env.TELEGRAM_BOT_TOKEN = prevToken;
+      if (prevChat !== undefined) process.env.TELEGRAM_CHAT_ID = prevChat;
+    }
   });
 });

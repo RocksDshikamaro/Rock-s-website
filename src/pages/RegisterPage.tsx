@@ -81,7 +81,7 @@ export const RegisterPage: React.FC = () => {
         <form onSubmit={handleRegister} className="space-y-4">
           <Input
             label={language === 'bn' ? 'পূর্ণ নাম' : 'Full Name'}
-            placeholder="Tanvir Ahmed"
+            placeholder={language === 'bn' ? 'যেমন: সৌরভ ইসলাম' : 'e.g. Showrav Islam'}
             value={formData.fullName}
             onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
             leftIcon={<User className="w-4 h-4" />}

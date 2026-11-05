@@ -9,10 +9,18 @@ import { DbProduct, DbProductVariant } from '../db/types';
 import { requireAdminAuth, requireRole, AuthenticatedRequest } from '../middleware/auth';
 import { AiProductService } from '../services/aiProductService';
 import { productHasBase64Images } from '../../utils/colorUtils';
+import { handleGetPublishedReviews, handleCreateReview } from './reviewRoutes';
 
 export const productRouter = Router();
 
 // ==================== PUBLIC STOREFRONT ENDPOINTS ====================
+
+/**
+ * GET /api/products/:productId/reviews
+ * POST /api/products/:productId/reviews
+ */
+productRouter.get('/:productId/reviews', handleGetPublishedReviews);
+productRouter.post('/:productId/reviews', handleCreateReview);
 
 /**
  * GET /api/products

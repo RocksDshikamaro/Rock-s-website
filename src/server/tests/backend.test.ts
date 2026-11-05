@@ -798,5 +798,923 @@ describe('ROCKS SHOP Backend & Database Engine Tests', () => {
       }
     }
   });
+
+  test('14. Customer Reviews Feature: pending by default, validation & XSS escaping, IP rate limiting, approve/hide/delete recalculate average & count, public privacy (no pending/hidden/phone), 401 admin auth guard, and approval OFF immediate publish', async () => {
+    const express = (await import('express')).default;
+    const jwt = (await import('jsonwebtoken')).default;
+    const { reviewRouter, resetReviewRateLimiter } = await import('../routes/reviewRoutes');
+    const { productRouter } = await import('../routes/productRoutes');
+    const { JWT_SECRET } = await import('../middleware/auth');
+    const { NotificationService } = await import('../services/notificationService');
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/reviews', reviewRouter);
+    app.use('/api/products', productRouter);
+
+    const server = await new Promise<import('http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address() as import('net').AddressInfo;
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    // Create a dedicated test product so review counts and averages are isolated
+    const reviewProdId = `prod-reviews-test-${Date.now()}`;
+    db.createProduct({
+      id: reviewProdId,
+      name: 'Samurai Heavyweight Tee',
+      slug: `samurai-heavyweight-tee-${Date.now()}`,
+      sku: `RCK-SAM-${Date.now()}`,
+      categoryId: 'cat-drop-shoulder',
+      categoryName: 'Drop Shoulder T-Shirts',
+      brand: "ROCK'S",
+      basePrice: 1490,
+      currency: 'BDT',
+      description: 'Test product for customer reviews',
+      images: [],
+      thumbnail: '',
+      availableColors: [{ name: 'Black', hex: '#111827' }],
+      availableSizes: ['M', 'L'],
+      variants: [
+        {
+          variantId: `v-${reviewProdId}-m`,
+          productId: reviewProdId,
+          size: 'M',
+          color: 'Black',
+          colorHex: '#111827',
+          sku: 'SAM-BLK-M',
+          stock: 10,
+          reservedQuantity: 0,
+          active: true,
+        },
+      ],
+      totalStock: 10,
+      lowStockThreshold: 5,
+      tags: ['test'],
+      featured: false,
+      bestseller: false,
+      newArrival: false,
+      status: 'active',
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    });
+
+    const testAdminId = `admin-super-review-test-${Date.now()}`;
+    (db as any).data.adminUsers.push({
+      id: testAdminId,
+      email: 'review-admin@rocksshop.com',
+      name: 'Super Admin',
+      role: 'super_admin',
+      passwordHash: 'test-hash',
+      active: true,
+      createdAt: new Date().toISOString(),
+    });
+
+    const superAdminToken = jwt.sign(
+      {
+        id: testAdminId,
+        email: 'review-admin@rocksshop.com',
+        name: 'Super Admin',
+        role: 'super_admin',
+      },
+      JWT_SECRET,
+      { expiresIn: '1h' }
+    );
+
+    try {
+      resetReviewRateLimiter();
+      db.setReviewApprovalRequired(true);
+
+      // Initially, product has 0 published reviews and 0 rating (no fake 4.9 / 18 reviews)
+      const initialProduct = db.getProductById(reviewProdId)!;
+      assert.equal(initialProduct.reviewCount, 0, 'New product must have 0 reviewCount');
+      assert.equal(initialProduct.rating, 0, 'New product must have 0 rating');
+
+      // Scenario 1: Valid review saved as "pending" when reviewApprovalRequired is ON (default)
+      const res1 = await fetch(`${baseUrl}/api/reviews`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Forwarded-For': '203.0.113.10',
+        },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 5,
+          name: 'Showrav Islam <script>alert(1)</script>',
+          comment: 'Awesome fabric quality & stitching! Worth every taka.',
+          phoneOrOrderNumber: '01711223344 / RCK-998877',
+        }),
+      });
+      assert.equal(res1.status, 201, 'Valid review submission must return 201');
+      const data1 = await res1.json();
+      assert.equal(data1.success, true);
+      assert.equal(data1.status, 'pending', 'New review must be saved as pending by default');
+
+      // Verify XSS script tags were stripped from stored name and comment
+      const allAdminReviewsAfter1 = db.getAdminReviews({ productId: reviewProdId }).reviews;
+      assert.equal(allAdminReviewsAfter1.length, 1);
+      const savedReview1 = allAdminReviewsAfter1[0];
+      assert.equal(savedReview1.status, 'pending');
+      assert.ok(!savedReview1.name.includes('<script>'), 'XSS script tags must be stripped from name');
+      assert.equal(savedReview1.phoneOrOrderNumber, '01711223344 / RCK-998877', 'Admin view stores optional phone/orderNumber');
+
+      // Verify Telegram review notification formatting escapes HTML & redacts tokens
+      const tgMsg = NotificationService.formatTelegramReviewSubmittedMessage(savedReview1);
+      assert.ok(tgMsg.includes('Samurai Heavyweight Tee'), 'Telegram review message includes product name');
+      assert.ok(tgMsg.includes('pending approval'), 'Telegram review message includes status');
+      assert.ok(tgMsg.includes('Open Admin &gt; Reviews to approve'), 'Telegram review message includes instruction');
+      assert.ok(
+        !NotificationService.redactTelegramSensitiveText(
+          'Error calling https://api.telegram.org/bot123456:ABC-SECRET/sendMessage'
+        ).includes('ABC-SECRET'),
+        'Telegram error log redactor must strip bot token from URLs'
+      );
+
+      // Scenario 2: Invalid rating rejected (0, 6, non-integer, missing) + short comment rejected + base64 rejected
+      const badRatingZero = await fetch(`${baseUrl}/api/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.20' },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 0,
+          name: 'Valid Name',
+          comment: 'This comment has more than ten characters.',
+        }),
+      });
+      assert.equal(badRatingZero.status, 400, 'Rating 0 must be rejected with 400');
+
+      const badRatingSix = await fetch(`${baseUrl}/api/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.20' },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 6,
+          name: 'Valid Name',
+          comment: 'This comment has more than ten characters.',
+        }),
+      });
+      assert.equal(badRatingSix.status, 400, 'Rating 6 must be rejected with 400');
+
+      const badRatingFloat = await fetch(`${baseUrl}/api/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.20' },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 4.5,
+          name: 'Valid Name',
+          comment: 'This comment has more than ten characters.',
+        }),
+      });
+      assert.equal(badRatingFloat.status, 400, 'Non-integer rating 4.5 must be rejected with 400');
+
+      const badBase64Comment = await fetch(`${baseUrl}/api/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.20' },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 5,
+          name: 'Valid Name',
+          comment: 'Here is a base64 payload data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAA',
+        }),
+      });
+      assert.equal(badBase64Comment.status, 400, 'Base64 data in review must be rejected');
+
+      // Scenario 3: Rate limit works (max 3 submissions per IP per 15 minutes; 4th returns 429)
+      const rateLimitIp = '198.51.100.77';
+      for (let i = 1; i <= 3; i++) {
+        const okRes = await fetch(`${baseUrl}/api/reviews`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': rateLimitIp },
+          body: JSON.stringify({
+            productId: reviewProdId,
+            rating: 4,
+            name: `Rate Test Reviewer ${i}`,
+            comment: `Unique rate limit test review comment number ${i} for verification.`,
+          }),
+        });
+        assert.equal(okRes.status, 201, `Submission ${i}/3 from IP must succeed`);
+      }
+
+      const fourthRes = await fetch(`${baseUrl}/api/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': rateLimitIp },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 5,
+          name: 'Rate Test Reviewer 4',
+          comment: 'Fourth review from the same IP within 15 minutes must be rate-limited.',
+        }),
+      });
+      assert.equal(fourthRes.status, 429, '4th submission from same IP within 15 min must return 429');
+
+      // Clean up the 3 rate-limit test reviews so we only have savedReview1 for math verification
+      for (const r of db.getAdminReviews({ productId: reviewProdId }).reviews) {
+        if (r.id !== savedReview1.id) {
+          db.deleteReview(r.id);
+        }
+      }
+
+      // Scenario 6 (part A): While review 1 is still "pending", public API returns 0 reviews, averageRating 0, reviewCount 0
+      const pubPendingRes = await fetch(`${baseUrl}/api/reviews/product/${reviewProdId}`);
+      const pubPendingData = await pubPendingRes.json();
+      assert.equal(pubPendingData.reviews.length, 0, 'Pending reviews must NEVER be returned by public API');
+      assert.equal(pubPendingData.averageRating, 0);
+      assert.equal(pubPendingData.reviewCount, 0);
+
+      // Scenario 7: Unauthenticated admin calls return 401
+      const unauthList = await fetch(`${baseUrl}/api/reviews/admin/all`);
+      assert.equal(unauthList.status, 401, 'Unauthenticated GET /api/reviews/admin/all must return 401');
+
+      const unauthApprove = await fetch(`${baseUrl}/api/reviews/admin/${savedReview1.id}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'published' }),
+      });
+      assert.equal(unauthApprove.status, 401, 'Unauthenticated PATCH status must return 401');
+
+      const unauthDelete = await fetch(`${baseUrl}/api/reviews/admin/${savedReview1.id}`, {
+        method: 'DELETE',
+      });
+      assert.equal(unauthDelete.status, 401, 'Unauthenticated DELETE review must return 401');
+
+      const unauthSetting = await fetch(`${baseUrl}/api/reviews/admin/approval-setting`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reviewApprovalRequired: false }),
+      });
+      assert.equal(unauthSetting.status, 401, 'Unauthenticated PATCH approval-setting must return 401');
+
+      // Scenario 4: Approve publishes the review and updates the product's average & count
+      const approveRes = await fetch(`${baseUrl}/api/reviews/admin/${savedReview1.id}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${superAdminToken}`,
+        },
+        body: JSON.stringify({ status: 'published' }),
+      });
+      assert.equal(approveRes.status, 200, 'Authenticated admin approve must return 200');
+      const approveData = await approveRes.json();
+      assert.equal(approveData.review.status, 'published');
+      assert.equal(approveData.productStats.averageRating, 5);
+      assert.equal(approveData.productStats.reviewCount, 1);
+
+      const prodAfterApprove = db.getProductById(reviewProdId)!;
+      assert.equal(prodAfterApprove.rating, 5, 'Product rating must update to 5 after approving 5-star review');
+      assert.equal(prodAfterApprove.reviewCount, 1, 'Product reviewCount must update to 1');
+
+      // Scenario 8: With approval OFF (reviewApprovalRequired = false), a new review is published immediately and updates the average
+      const toggleOffRes = await fetch(`${baseUrl}/api/reviews/admin/approval-setting`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${superAdminToken}`,
+        },
+        body: JSON.stringify({ reviewApprovalRequired: false }),
+      });
+      assert.equal(toggleOffRes.status, 200);
+      assert.equal(db.getReviewApprovalRequired(), false);
+
+      const immediateRes = await fetch(`${baseUrl}/api/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '203.0.113.99' },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 3,
+          name: 'Second Customer',
+          comment: 'Good hoodie overall, delivery took 3 days.',
+          phoneOrOrderNumber: '01899887766',
+        }),
+      });
+      assert.equal(immediateRes.status, 201);
+      const immediateData = await immediateRes.json();
+      assert.equal(immediateData.status, 'published', 'With approval OFF, new review must be published immediately');
+
+      // Product now has two published reviews: 5 stars and 3 stars -> averageRating = 4, reviewCount = 2
+      const prodAfterImmediate = db.getProductById(reviewProdId)!;
+      assert.equal(prodAfterImmediate.reviewCount, 2, 'Product reviewCount must be 2');
+      assert.equal(prodAfterImmediate.rating, 4, 'Product average rating of (5 + 3) / 2 must be 4');
+
+      // Scenario 6 (part B): Public API returns ONLY published reviews and NEVER exposes phoneOrOrderNumber
+      const pubPublishedRes = await fetch(`${baseUrl}/api/reviews/product/${reviewProdId}`);
+      const pubPublishedData = await pubPublishedRes.json();
+      assert.equal(pubPublishedData.reviews.length, 2, 'Public API must return the 2 published reviews');
+      assert.equal(pubPublishedData.averageRating, 4);
+      assert.equal(pubPublishedData.reviewCount, 2);
+      for (const pubRev of pubPublishedData.reviews) {
+        assert.equal(
+          'phoneOrOrderNumber' in pubRev,
+          false,
+          'Public API must NEVER expose phoneOrOrderNumber'
+        );
+        assert.equal(
+          'status' in pubRev,
+          false,
+          'Public review object only contains id, productId, rating, name, comment, createdAt'
+        );
+      }
+
+      // Scenario 5: Hide and Delete update the product's average & count immediately
+      const secondReview = db
+        .getAdminReviews({ productId: reviewProdId })
+        .reviews.find((r) => r.id !== savedReview1.id)!;
+
+      // 5a. Hide the 3-star review -> only 5-star review remains published -> average = 5, count = 1
+      const hideRes = await fetch(`${baseUrl}/api/reviews/admin/${secondReview.id}/status`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${superAdminToken}`,
+        },
+        body: JSON.stringify({ status: 'hidden' }),
+      });
+      assert.equal(hideRes.status, 200);
+      const hideData = await hideRes.json();
+      assert.equal(hideData.productStats.averageRating, 5, 'Hiding 3-star review must restore average to 5');
+      assert.equal(hideData.productStats.reviewCount, 1, 'Hiding 3-star review must reduce published count to 1');
+
+      // Verify hidden review does not appear in public API
+      const pubAfterHide = await (await fetch(`${baseUrl}/api/reviews/product/${reviewProdId}`)).json();
+      assert.equal(pubAfterHide.reviews.length, 1, 'Hidden review must never appear in public API');
+      assert.equal(pubAfterHide.averageRating, 5);
+      assert.equal(pubAfterHide.reviewCount, 1);
+
+      // 5b. Delete the remaining 5-star published review -> average = 0, count = 0
+      const delRes = await fetch(`${baseUrl}/api/reviews/admin/${savedReview1.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${superAdminToken}` },
+      });
+      assert.equal(delRes.status, 200);
+      const delData = await delRes.json();
+      assert.equal(delData.productStats.averageRating, 0, 'Deleting last published review must reset average to 0');
+      assert.equal(delData.productStats.reviewCount, 0, 'Deleting last published review must reset count to 0');
+
+      const prodAfterDelete = db.getProductById(reviewProdId)!;
+      assert.equal(prodAfterDelete.rating, 0);
+      assert.equal(prodAfterDelete.reviewCount, 0);
+
+      // Scenario 9: Admin manual review creation (POST /api/reviews/admin/create)
+      // 9a: Unauthenticated call is rejected with 401
+      const unauthAdminCreate = await fetch(`${baseUrl}/api/reviews/admin/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 5,
+          name: 'Manual Admin Reviewer',
+          comment: 'Outstanding quality created directly from Admin Panel.',
+        }),
+      });
+      assert.equal(unauthAdminCreate.status, 401, 'Unauthenticated POST /api/reviews/admin/create must return 401');
+
+      // 9b: Authenticated admin creation with status: "published" and custom date
+      const customIsoDate = '2025-10-15T12:00:00.000Z';
+      const authAdminCreate = await fetch(`${baseUrl}/api/reviews/admin/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${superAdminToken}`,
+        },
+        body: JSON.stringify({
+          productId: reviewProdId,
+          rating: 5,
+          name: 'Manual Admin Reviewer',
+          comment: 'Outstanding quality created directly from Admin Panel with custom backdate.',
+          status: 'published',
+          createdAt: customIsoDate,
+          phoneOrOrderNumber: '01900112233',
+        }),
+      });
+      assert.equal(authAdminCreate.status, 201, 'Authenticated admin review creation must return 201');
+      const createData = await authAdminCreate.json();
+      assert.equal(createData.success, true);
+      assert.equal(createData.review.status, 'published');
+      assert.equal(createData.review.name, 'Manual Admin Reviewer');
+      assert.equal(createData.review.createdAt, customIsoDate);
+      assert.equal(createData.review.createdByAdmin, true);
+      assert.equal(createData.review.adminActorName, 'Super Admin');
+      assert.equal(createData.averageRating, 5);
+      assert.equal(createData.reviewCount, 1);
+
+      // Verify product rating and reviewCount in db were recalculated
+      const prodAfterAdminCreate = db.getProductById(reviewProdId)!;
+      assert.equal(prodAfterAdminCreate.rating, 5);
+      assert.equal(prodAfterAdminCreate.reviewCount, 1);
+
+      // Verify audit log recorded admin review creation
+      const auditLogs = db.getAuditLogs({ limit: 10 });
+      const createReviewLog = auditLogs.find((l) => l.action === 'create_review');
+      assert.ok(createReviewLog, 'create_review audit log must be recorded');
+      assert.equal(createReviewLog?.targetId, createData.review.id);
+    } finally {
+      db.setReviewApprovalRequired(true);
+      resetReviewRateLimiter();
+      for (const r of db.getAdminReviews({ productId: reviewProdId }).reviews) {
+        db.deleteReview(r.id);
+      }
+      (db as any).data.adminUsers = (db as any).data.adminUsers.filter((u: any) => u.id !== testAdminId);
+      db.deleteProduct(reviewProdId);
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('15. Homepage Customizer Settings: settings save and load, deleted product fallback, unauthenticated update returns 401, base64 URL rejected, non-https URL rejected', async () => {
+    const express = (await import('express')).default;
+    const jwt = (await import('jsonwebtoken')).default;
+    const { settingsRouter } = await import('../routes/settingsRoutes');
+    const { JWT_SECRET } = await import('../middleware/auth');
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api/settings', settingsRouter);
+    app.get('/api/homepage', (req, res) => res.json({ success: true, homepage: db.getResolvedHomepageData() }));
+
+    const server = await new Promise<import('http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const addr = server.address() as import('net').AddressInfo;
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const testAdminId = `admin-homepage-test-${Date.now()}`;
+    (db as any).data.adminUsers.push({
+      id: testAdminId,
+      email: 'homepage-admin@rocksshop.com',
+      name: 'Homepage Admin',
+      role: 'super_admin',
+      passwordHash: 'test-hash',
+      active: true,
+      createdAt: new Date().toISOString(),
+    });
+
+    const adminToken = jwt.sign(
+      {
+        id: testAdminId,
+        email: 'homepage-admin@rocksshop.com',
+        name: 'Homepage Admin',
+        role: 'super_admin',
+      },
+      JWT_SECRET,
+      { expiresIn: '1h' }
+    );
+
+    const originalSettings = JSON.parse(JSON.stringify(db.getSettings()));
+    const testProdId = `prod-home-test-${Date.now()}`;
+
+    try {
+      // 1. Initial GET /api/settings/homepage returns valid default structure
+      const initRes = await fetch(`${baseUrl}/api/settings/homepage`);
+      assert.equal(initRes.status, 200, 'GET /api/settings/homepage must return 200');
+      const initData = await initRes.json();
+      assert.equal(initData.success, true);
+      assert.ok(initData.homepage.featuredCard, 'Resolved homepage must include featuredCard');
+      assert.ok(Array.isArray(initData.homepage.heroStats), 'heroStats must be an array');
+      assert.ok(initData.homepage.heroContent, 'heroContent must be present');
+      assert.ok(initData.homepage.announcement, 'announcement must be present');
+
+      // 2. Unauthenticated PUT /api/settings/admin/homepage must return 401
+      const unauthRes = await fetch(`${baseUrl}/api/settings/admin/homepage`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ featuredLabelEn: 'HACKED' }),
+      });
+      assert.equal(unauthRes.status, 401, 'Unauthenticated update must return 401');
+
+      // 3. Base64 Image URL must be strictly rejected with 400
+      const base64Res = await fetch(`${baseUrl}/api/settings/admin/homepage`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          featuredCardSource: 'custom',
+          featuredCustomImageUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        }),
+      });
+      assert.equal(base64Res.status, 400, 'Base64 image URL in custom hero card must return 400');
+      const base64Data = await base64Res.json();
+      assert.ok(base64Data.error.includes('Base64'), 'Error message must mention Base64');
+
+      // 4. Non-HTTPS Image URL must be strictly rejected with 400
+      const httpRes = await fetch(`${baseUrl}/api/settings/admin/homepage`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          featuredCardSource: 'custom',
+          featuredCustomImageUrl: 'http://insecure-cdn.com/image.jpg',
+        }),
+      });
+      assert.equal(httpRes.status, 400, 'Insecure non-https URL must return 400');
+      const httpData = await httpRes.json();
+      assert.ok(httpData.error.includes('https://'), 'Error message must mention https://');
+
+      // 5. Valid Custom Settings save and load immediately
+      const saveCustomRes = await fetch(`${baseUrl}/api/settings/admin/homepage`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          featuredCardSource: 'custom',
+          featuredCustomImageUrl: 'https://images.unsplash.com/photo-custom-drop-2026.jpg',
+          featuredCustomTitleEn: 'Cyber Oni Heavyweight Hoodie',
+          featuredCustomTitleBn: 'সাইবার ওনি হেভিওয়েট হুডি',
+          featuredCustomPrice: '৳ ২,৪৫০',
+          featuredCustomLink: '/category/hoodies',
+          featuredLabelEn: 'LIMITED CAMPAIGN',
+          featuredLabelBn: 'লিমিটেড ক্যাম্পেইন',
+        }),
+      });
+      assert.equal(saveCustomRes.status, 200, 'Valid custom homepage settings must return 200');
+
+      const customHomeRes = await fetch(`${baseUrl}/api/settings/homepage`);
+      const customHomeData = await customHomeRes.json();
+      assert.equal(customHomeData.homepage.featuredCard.source, 'custom');
+      assert.equal(customHomeData.homepage.featuredCard.name, 'Cyber Oni Heavyweight Hoodie');
+      assert.equal(customHomeData.homepage.featuredCard.nameBn, 'সাইবার ওনি হেভিওয়েট হুডি');
+      assert.equal(customHomeData.homepage.featuredCard.priceText, '৳ ২,৪৫০');
+      assert.equal(customHomeData.homepage.featuredCard.imageUrl, 'https://images.unsplash.com/photo-custom-drop-2026.jpg');
+      assert.equal(customHomeData.homepage.featuredCard.labelEn, 'LIMITED CAMPAIGN');
+      assert.equal(customHomeData.homepage.featuredCard.labelBn, 'লিমিটেড ক্যাম্পেইন');
+
+      // 6. "Pick a product" mode: name and price match the product's real data
+      db.createProduct({
+        id: testProdId,
+        name: 'Tokyo Cyber Heavyweight Tee',
+        nameBn: 'টোকিও সাইবার হেভিওয়েট টি',
+        slug: `tokyo-cyber-tee-${Date.now()}`,
+        sku: `RCK-TEST-CYBER-${Date.now()}`,
+        categoryId: 'cat-drop-shoulder',
+        categoryName: 'Drop Shoulder T-Shirts',
+        brand: "ROCK'S",
+        basePrice: 1750,
+        currency: 'BDT',
+        description: 'Test product for hero featured card sync',
+        images: [
+          {
+            id: 'img-cyber-1',
+            url: 'https://images.unsplash.com/photo-cyber-test.jpg',
+            alt: 'Tokyo Cyber Tee',
+            isPrimary: true,
+          },
+        ],
+        thumbnail: 'https://images.unsplash.com/photo-cyber-test.jpg',
+        availableColors: [{ name: 'Black', hex: '#111827' }],
+        availableSizes: ['M', 'L'],
+        variants: [],
+        totalStock: 15,
+        lowStockThreshold: 5,
+        tags: ['test', 'cyber'],
+        featured: true,
+        bestseller: false,
+        newArrival: false,
+        status: 'active',
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+
+      const saveProdRes = await fetch(`${baseUrl}/api/settings/admin/homepage`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          featuredCardSource: 'product',
+          featuredProductId: testProdId,
+          featuredLabelEn: 'FEATURED DROP',
+          featuredLabelBn: 'ফিচার্ড ড্রপ',
+        }),
+      });
+      assert.equal(saveProdRes.status, 200);
+
+      const prodHomeRes = await fetch(`${baseUrl}/api/settings/homepage`);
+      const prodHomeData = await prodHomeRes.json();
+      assert.equal(prodHomeData.homepage.featuredCard.source, 'product');
+      assert.equal(prodHomeData.homepage.featuredCard.productId, testProdId);
+      assert.equal(prodHomeData.homepage.featuredCard.name, 'Tokyo Cyber Heavyweight Tee');
+      assert.equal(prodHomeData.homepage.featuredCard.price, 1750);
+      assert.equal(prodHomeData.homepage.featuredCard.imageUrl, 'https://images.unsplash.com/photo-cyber-test.jpg');
+
+      // 7. Deleted Product Fallback: When selected product is deleted, homepage NEVER crashes and falls back safely
+      db.deleteProduct(testProdId);
+      const afterDeleteRes = await fetch(`${baseUrl}/api/settings/homepage`);
+      assert.equal(afterDeleteRes.status, 200, 'Deleted product must not crash homepage endpoint');
+      const afterDeleteData = await afterDeleteRes.json();
+      assert.equal(afterDeleteData.success, true);
+      assert.ok(afterDeleteData.homepage.featuredCard.name, 'Fallback card must have a non-empty product name');
+      assert.notEqual(afterDeleteData.homepage.featuredCard.productId, testProdId, 'Must not point to deleted product');
+
+      // 8. Hero Stats Toggle: Disabling a stat hides it from the public homepage
+      const statsUpdateRes = await fetch(`${baseUrl}/api/settings/admin/homepage`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          heroStats: [
+            { id: 'stat-1', value: '380', label: 'Ultra GSM', enabled: true },
+            { id: 'stat-2', value: '12h', label: 'Express Delivery', enabled: false }, // disabled
+            { id: 'stat-3', value: 'Organic', label: '100% Bio Cotton', enabled: true },
+          ],
+        }),
+      });
+      assert.equal(statsUpdateRes.status, 200);
+
+      const statsHomeRes = await fetch(`${baseUrl}/api/settings/homepage`);
+      const statsHomeData = await statsHomeRes.json();
+      assert.equal(statsHomeData.homepage.heroStats.length, 2, 'Only enabled stats must be returned to public storefront');
+      assert.ok(statsHomeData.homepage.heroStats.every((s: any) => s.id !== 'stat-2'), 'Disabled stat-2 must be excluded');
+    } finally {
+      // Restore original settings & cleanup
+      db.updateSettings(originalSettings, 'Test Cleanup');
+      (db as any).data.adminUsers = (db as any).data.adminUsers.filter((u: any) => u.id !== testAdminId);
+      db.deleteProduct(testProdId);
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  test('16. Homepage Category Cards: card data saves and loads, empty category hidden automatically (with override), badge shows real count or custom/none, image fallback uses 1st product image then neutral placeholder, unauthenticated update returns 401, base64 URL rejected', async () => {
+    const express = (await import('express')).default;
+    const { categoryRouter } = await import('../routes/categoryRoutes');
+    const { authRouter } = await import('../routes/authRoutes');
+
+    const app = express();
+    app.use(express.json({ limit: '2mb' }));
+    app.use('/api/admin', authRouter);
+    app.use('/api/categories', categoryRouter);
+
+    const server = await new Promise<import('http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    const address = server.address() as import('net').AddressInfo;
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    const testAdminId = `adm-cat-test-${Date.now()}`;
+    const testAdminPassword = 'CategoryTestPass_2026!';
+    const testAdminEmail = 'category-admin@rocksshop.com';
+    const passwordHash = await bcrypt.hash(testAdminPassword, 10);
+
+    (db as any).data.adminUsers.push({
+      id: testAdminId,
+      email: testAdminEmail,
+      passwordHash,
+      name: 'Category Tester',
+      role: 'super_admin',
+      active: true,
+      createdAt: new Date().toISOString(),
+    });
+
+    let createdEmptyCatId = '';
+    const originalCategories = JSON.parse(JSON.stringify((db as any).data.categories));
+
+    try {
+      // Login as admin
+      const loginRes = await fetch(`${baseUrl}/api/admin/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: testAdminEmail,
+          password: testAdminPassword,
+        }),
+      });
+      assert.equal(loginRes.status, 200);
+      const loginData = await loginRes.json();
+      const adminToken = loginData.token;
+      assert.ok(adminToken);
+
+      // 1. Unauthenticated create, update, and reorder must return 401
+      const unauthUpdate = await fetch(`${baseUrl}/api/categories/admin/cat-drop-shoulder`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Hacked Name' }),
+      });
+      assert.equal(unauthUpdate.status, 401, 'Unauthenticated category update must return 401');
+
+      const unauthCreate = await fetch(`${baseUrl}/api/categories/admin/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Unauth Category' }),
+      });
+      assert.equal(unauthCreate.status, 401, 'Unauthenticated category create must return 401');
+
+      const unauthReorder = await fetch(`${baseUrl}/api/categories/admin/reorder`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderedIds: ['cat-hoodies', 'cat-drop-shoulder'] }),
+      });
+      assert.equal(unauthReorder.status, 401, 'Unauthenticated category reorder must return 401');
+
+      // 2. Base64 image URL and non-https URL must be rejected with 400
+      const base64Res = await fetch(`${baseUrl}/api/categories/admin/cat-drop-shoulder`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          image: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/',
+        }),
+      });
+      assert.equal(base64Res.status, 400, 'Base64 category image URL must return 400');
+      const base64Err = await base64Res.json();
+      assert.ok(base64Err.error.includes('Base64'), 'Error message must mention Base64');
+
+      const httpRes = await fetch(`${baseUrl}/api/categories/admin/cat-drop-shoulder`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          image: 'http://res.cloudinary.com/demo/image/upload/sample.jpg',
+        }),
+      });
+      assert.equal(httpRes.status, 400, 'Non-https category image URL must return 400');
+
+      // 3. Default badge shows REAL active product count and image falls back to 1st active product (never stock photo)
+      const initialHomeRes = await fetch(`${baseUrl}/api/categories?home=true`);
+      assert.equal(initialHomeRes.status, 200);
+      const initialHomeData = await initialHomeRes.json();
+      const dropShoulderCard = initialHomeData.categories.find(
+        (c: any) => c.id === 'cat-drop-shoulder'
+      );
+      assert.ok(dropShoulderCard, 'Drop Shoulder category with active products should be visible on home');
+      assert.equal(dropShoulderCard.image, '', 'Default category must not have a hardcoded stock photo');
+      assert.ok(
+        dropShoulderCard.firstProductImageUrl.startsWith('https://'),
+        'Must resolve first active product image as fallback'
+      );
+      assert.equal(
+        dropShoulderCard.resolvedImageUrl,
+        dropShoulderCard.firstProductImageUrl,
+        'When category has no custom image, resolvedImageUrl must equal firstProductImageUrl'
+      );
+      assert.ok(dropShoulderCard.activeProductCount >= 2, 'Real active product count must be >= 2');
+      assert.equal(
+        dropShoulderCard.badgeTextEn,
+        `${dropShoulderCard.activeProductCount} Products`,
+        'Default English badge must show real active product count'
+      );
+      assert.ok(
+        dropShoulderCard.badgeTextBn.endsWith('টি পণ্য'),
+        'Default Bangla badge must show real active product count in Bangla'
+      );
+
+      // 4. Card data saves and loads (image URL, EN/BN title & description, custom badge, badge "none", showOnHomePage, sort order)
+      const updateRes = await fetch(`${baseUrl}/api/categories/admin/cat-drop-shoulder`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          name: 'Heavyweight Drop Shoulder Tees',
+          nameBn: 'হেভিওয়েট ড্রপ শোল্ডার টি-শার্ট',
+          description: '240-280 GSM architectural boxy drop shoulder silhouettes.',
+          descriptionBn: '২৪০-২৮০ জিএসএম আর্কিটেকচারাল বক্সি ড্রপ শোল্ডার ফিট।',
+          image: 'https://res.cloudinary.com/rocksshop/image/upload/v1/drop-shoulder-card.jpg',
+          customBadgeText: 'Hot Drop',
+          customBadgeTextBn: 'হট ড্রপ',
+          showOnHomePage: true,
+          displayOrder: 1,
+        }),
+      });
+      assert.equal(updateRes.status, 200);
+
+      const verifyRes = await fetch(`${baseUrl}/api/categories?home=true`);
+      const verifyData = await verifyRes.json();
+      const updatedCard = verifyData.categories.find((c: any) => c.id === 'cat-drop-shoulder');
+      assert.equal(updatedCard.name, 'Heavyweight Drop Shoulder Tees');
+      assert.equal(updatedCard.nameBn, 'হেভিওয়েট ড্রপ শোল্ডার টি-শার্ট');
+      assert.equal(updatedCard.description, '240-280 GSM architectural boxy drop shoulder silhouettes.');
+      assert.equal(updatedCard.descriptionBn, '২৪০-২৮০ জিএসএম আর্কিটেকচারাল বক্সি ড্রপ শোল্ডার ফিট।');
+      assert.equal(
+        updatedCard.resolvedImageUrl,
+        'https://res.cloudinary.com/rocksshop/image/upload/v1/drop-shoulder-card.jpg'
+      );
+      assert.equal(updatedCard.badgeTextEn, 'Hot Drop');
+      assert.equal(updatedCard.badgeTextBn, 'হট ড্রপ');
+
+      // Setting badge to "none" hides it
+      const noneBadgeRes = await fetch(`${baseUrl}/api/categories/admin/cat-drop-shoulder`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          customBadgeText: 'none',
+          customBadgeTextBn: 'none',
+        }),
+      });
+      assert.equal(noneBadgeRes.status, 200);
+      const noneBadgeData = await noneBadgeRes.json();
+      assert.equal(noneBadgeData.category.badgeTextEn, null, 'Badge "none" must set badgeTextEn to null');
+      assert.equal(noneBadgeData.category.badgeTextBn, null, 'Badge "none" must set badgeTextBn to null');
+
+      // 5. Empty category is hidden automatically from home page, and has empty resolvedImageUrl (neutral placeholder, never stock photo)
+      const createEmptyRes = await fetch(`${baseUrl}/api/categories/admin/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          name: 'Upcoming Caps & Beanies',
+          nameBn: 'আপকামিং ক্যাপ ও বিনি',
+          slug: `upcoming-caps-${Date.now()}`,
+          description: 'Coming soon headwear drop.',
+          descriptionBn: 'শীঘ্রই আসছে নতুন হেডওয়্যার কালেকশন।',
+          showOnHomePage: true,
+          showWhenEmpty: false,
+        }),
+      });
+      assert.equal(createEmptyRes.status, 201);
+      const createdEmptyData = await createEmptyRes.json();
+      createdEmptyCatId = createdEmptyData.category.id;
+      assert.equal(createdEmptyData.category.activeProductCount, 0, 'New category has 0 active products');
+      assert.equal(createdEmptyData.category.resolvedImageUrl, '', 'Empty category with no image must have empty resolvedImageUrl for neutral placeholder');
+      assert.equal(createdEmptyData.category.visibleOnHomePage, false, 'Empty category must be hidden from home page by default');
+
+      const homeAfterEmptyRes = await fetch(`${baseUrl}/api/categories?home=true`);
+      const homeAfterEmptyData = await homeAfterEmptyRes.json();
+      assert.ok(
+        homeAfterEmptyData.categories.every((c: any) => c.id !== createdEmptyCatId),
+        'Empty category must not appear in GET /api/categories?home=true'
+      );
+
+      // Override showWhenEmpty: true -> now it appears on home page
+      const overrideEmptyRes = await fetch(`${baseUrl}/api/categories/admin/${createdEmptyCatId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          showWhenEmpty: true,
+        }),
+      });
+      assert.equal(overrideEmptyRes.status, 200);
+
+      const homeWithOverrideRes = await fetch(`${baseUrl}/api/categories?home=true`);
+      const homeWithOverrideData = await homeWithOverrideRes.json();
+      assert.ok(
+        homeWithOverrideData.categories.some((c: any) => c.id === createdEmptyCatId),
+        'Empty category with showWhenEmpty=true must appear on home page'
+      );
+
+      // 6. Reorder categories (move up/down)
+      const reorderRes = await fetch(`${baseUrl}/api/categories/admin/reorder`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          orderedIds: ['cat-hoodies', 'cat-drop-shoulder', 'cat-baggy-pants'],
+        }),
+      });
+      assert.equal(reorderRes.status, 200);
+      const reorderData = await reorderRes.json();
+      assert.equal(reorderData.categories[0].id, 'cat-hoodies');
+      assert.equal(reorderData.categories[0].displayOrder, 1);
+      assert.equal(reorderData.categories[1].id, 'cat-drop-shoulder');
+      assert.equal(reorderData.categories[1].displayOrder, 2);
+
+      // 7. Delete category card (unauthenticated returns 401, authenticated deletes from store & home page)
+      const unauthDelete = await fetch(`${baseUrl}/api/categories/admin/${createdEmptyCatId}`, {
+        method: 'DELETE',
+      });
+      assert.equal(unauthDelete.status, 401, 'Unauthenticated category delete must return 401');
+
+      const authDelete = await fetch(`${baseUrl}/api/categories/admin/${createdEmptyCatId}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+        },
+      });
+      assert.equal(authDelete.status, 200, 'Authenticated category delete must return 200');
+
+      const homeAfterDeleteRes = await fetch(`${baseUrl}/api/categories?home=true`);
+      const homeAfterDeleteData = await homeAfterDeleteRes.json();
+      assert.ok(
+        homeAfterDeleteData.categories.every((c: any) => c.id !== createdEmptyCatId),
+        'Deleted category must not appear in GET /api/categories?home=true'
+      );
+    } finally {
+      (db as any).data.categories = originalCategories;
+      (db as any).data.adminUsers = (db as any).data.adminUsers.filter((u: any) => u.id !== testAdminId);
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
+
+
 

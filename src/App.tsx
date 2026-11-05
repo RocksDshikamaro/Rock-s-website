@@ -69,6 +69,8 @@ const AdminMediaPage = lazy(() => import('./pages/admin/AdminMediaPage').then((m
 const AdminSettingsPage = lazy(() => import('./pages/admin/AdminSettingsPage').then((m) => ({ default: m.AdminSettingsPage })));
 const AdminAuditLogsPage = lazy(() => import('./pages/admin/AdminAuditLogsPage').then((m) => ({ default: m.AdminAuditLogsPage })));
 const AdminSheetsImportPage = lazy(() => import('./pages/admin/AdminSheetsImportPage').then((m) => ({ default: m.AdminSheetsImportPage })));
+const AdminReviewsPage = lazy(() => import('./pages/admin/AdminReviewsPage').then((m) => ({ default: m.AdminReviewsPage })));
+const AdminHomepagePage = lazy(() => import('./pages/admin/AdminHomepagePage').then((m) => ({ default: m.AdminHomepagePage })));
 
 // Scroll to top helper
 function ScrollToTop() {
@@ -116,9 +118,11 @@ function MainLayout() {
                     <Route path="inventory" element={<AdminInventoryPage />} />
                     <Route path="orders" element={<AdminOrdersPage />} />
                     <Route path="orders/:id" element={<AdminOrderDetailsPage />} />
+                    <Route path="reviews" element={<AdminReviewsPage />} />
                     <Route path="customers" element={<AdminCustomersPage />} />
                     <Route path="coupons" element={<AdminCouponsPage />} />
                     <Route path="media" element={<AdminMediaPage />} />
+                    <Route path="homepage" element={<AdminHomepagePage />} />
                     <Route path="settings" element={<AdminSettingsPage />} />
                     <Route path="audit-logs" element={<AdminAuditLogsPage />} />
                   </Routes>

@@ -11,7 +11,7 @@ import { deriveStorefrontProductOptions } from '../../services/productService';
 import { getImagesForColor, getPrimaryImageForColor } from '../../utils/colorUtils';
 import { PriceDisplay } from '../ui/PriceDisplay';
 import { Badge } from '../ui/Badge';
-import { Heart, Plus } from 'lucide-react';
+import { Heart, Plus, Star } from 'lucide-react';
 import { getFallbackImage } from '../../utils/formatters';
 
 export interface ProductCardProps {
@@ -70,6 +70,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
 
   const displayName = language === 'bn' && product.nameBn ? product.nameBn : product.name;
   const displayCategory = language === 'bn' && product.categoryNameBn ? product.categoryNameBn : product.categoryName;
+
+  const hasPublishedReviews =
+    typeof product.reviewCount === 'number' &&
+    product.reviewCount > 0 &&
+    typeof product.rating === 'number' &&
+    product.rating > 0;
 
   return (
     <div
@@ -167,6 +173,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, className = '
           >
             {displayName}
           </Link>
+          {hasPublishedReviews && (
+            <div className="flex items-center gap-1 pt-0.5">
+              <Star className="w-3 h-3 fill-[#FF8A32] text-[#FF8A32]" />
+              <span className="text-[11px] font-bold text-[#172033]">
+                {Number(product.rating).toFixed(1)}
+              </span>
+              <span className="text-[11px] text-[#64748B]">({product.reviewCount})</span>
+            </div>
+          )}
         </div>
       </div>
 

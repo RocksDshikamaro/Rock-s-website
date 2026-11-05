@@ -806,6 +806,34 @@ export const AdminSettingsPage: React.FC = () => {
           </div>
         </div>
 
+        {/* Customer Review Approval Setting */}
+        <div className="bg-white rounded-[22px] border border-[#E2E8F0] shadow-sm p-6 space-y-4">
+          <h2 className="text-sm font-black text-[#172033] uppercase flex items-center gap-2">
+            <Shield className="w-4 h-4 text-[#FF8A32]" />
+            Customer Reviews Moderation (রিভিউ অনুমোদন সেটিং)
+          </h2>
+
+          <div className="flex items-center justify-between p-4 rounded-xl bg-slate-50 border border-slate-200">
+            <div>
+              <span className="font-bold text-slate-800 block text-xs">
+                Review approval required (ON by default)
+              </span>
+              <span className="text-[11px] text-slate-500">
+                When ON, new customer reviews are saved as &ldquo;pending&rdquo; and stay hidden until you approve them in Admin &gt; Reviews. When OFF, new reviews are published immediately.
+              </span>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 ml-4">
+              <input
+                type="checkbox"
+                checked={settings.reviewApprovalRequired !== false}
+                onChange={(e) => handleChange('reviewApprovalRequired', e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#10B981]" />
+            </label>
+          </div>
+        </div>
+
         {/* Submit */}
         <div className="flex justify-end pt-2">
           <button

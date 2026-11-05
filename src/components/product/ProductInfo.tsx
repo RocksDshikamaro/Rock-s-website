@@ -204,18 +204,51 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({
           {displayName}
         </h1>
 
-        {/* Rating preview */}
-        {product.rating && (
-          <div className="flex items-center gap-2 mt-2">
-            <div className="flex items-center text-[#FF8A32]">
-              {[...Array(5)].map((_, i) => (
-                <Star key={i} className="w-4 h-4 fill-current" />
-              ))}
-            </div>
-            <span className="text-xs font-bold text-[#172033]">{product.rating}</span>
-            <span className="text-xs text-[#94A3B8]">({product.reviewCount} reviews)</span>
-          </div>
-        )}
+        {/* Rating preview (strictly from real published reviews; never fake numbers) */}
+        <div className="flex items-center gap-2 mt-2">
+          {typeof product.reviewCount === 'number' &&
+          product.reviewCount > 0 &&
+          typeof product.rating === 'number' &&
+          product.rating > 0 ? (
+            <a
+              href="#product-reviews-section"
+              className="inline-flex items-center gap-2 hover:opacity-80 transition-opacity"
+            >
+              <div className="flex items-center text-[#FF8A32]">
+                {[1, 2, 3, 4, 5].map((starNum) => (
+                  <Star
+                    key={starNum}
+                    className={`w-4 h-4 ${
+                      starNum <= Math.round(product.rating || 0)
+                        ? 'fill-current text-[#FF8A32]'
+                        : 'text-slate-300'
+                    }`}
+                  />
+                ))}
+              </div>
+              <span className="text-xs font-bold text-[#172033]">
+                {Number(product.rating).toFixed(1)}
+              </span>
+              <span className="text-xs text-[#64748B]">
+                ({product.reviewCount}{' '}
+                {language === 'bn'
+                  ? 'টি রিভিউ'
+                  : product.reviewCount === 1
+                  ? 'review'
+                  : 'reviews'}
+                )
+              </span>
+            </a>
+          ) : (
+            <a
+              href="#product-reviews-section"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#64748B] hover:text-[#FF8A32] transition-colors"
+            >
+              <Star className="w-3.5 h-3.5 text-slate-300" />
+              <span>{language === 'bn' ? 'এখনও কোনো রিভিউ নেই' : 'No reviews yet'}</span>
+            </a>
+          )}
+        </div>
       </div>
 
       {/* Price Block */}

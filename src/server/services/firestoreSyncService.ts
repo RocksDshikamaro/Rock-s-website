@@ -17,6 +17,7 @@ import {
   DbMediaItem,
   DbOrder,
   DbProduct,
+  DbReview,
   DbStoreSettings,
 } from '../db/types';
 import {
@@ -252,6 +253,8 @@ function buildProductPayload(product: DbProduct) {
     featured: Boolean(product.featured),
     bestseller: Boolean(product.bestseller),
     newArrival: Boolean(product.newArrival),
+    rating: typeof product.rating === 'number' && !isNaN(product.rating) ? Number(product.rating.toFixed(1)) : 0,
+    reviewCount: typeof product.reviewCount === 'number' && !isNaN(product.reviewCount) ? Math.max(0, Math.floor(product.reviewCount)) : 0,
     fabric: product.fabric || '100% Combed Cotton',
     gsm: product.gsm || 240,
     fitType: product.fitType || 'Drop Shoulder',
@@ -266,13 +269,17 @@ function buildCategoryPayload(category: DbCategory) {
   return sanitizeForFirestore({
     id: category.id,
     name: String(category.name || ''),
-    nameBn: category.nameBn || category.name || '',
+    nameBn: category.nameBn ?? '',
     slug: String(category.slug || ''),
     description: category.description || '',
-    descriptionBn: category.descriptionBn || '',
+    descriptionBn: category.descriptionBn ?? '',
     image: category.image || '',
     displayOrder: typeof category.displayOrder === 'number' ? category.displayOrder : 99,
     active: category.active !== false,
+    showOnHomePage: category.showOnHomePage !== false,
+    showWhenEmpty: category.showWhenEmpty === true,
+    customBadgeText: category.customBadgeText ?? '',
+    customBadgeTextBn: category.customBadgeTextBn ?? '',
     createdAt: category.createdAt || new Date().toISOString(),
     updatedAt: category.updatedAt || new Date().toISOString(),
   });
@@ -368,6 +375,7 @@ export class FirestoreSyncService {
     categories: DbCategory[];
     coupons: DbCoupon[];
     orders: DbOrder[];
+    reviews: DbReview[];
     media: DbMediaItem[];
     adminUsers: AdminUser[];
     storeSettings: DbStoreSettings | null;
@@ -382,6 +390,7 @@ export class FirestoreSyncService {
         categories: [],
         coupons: [],
         orders: [],
+        reviews: [],
         media: [],
         adminUsers: [],
         storeSettings: null,
@@ -396,6 +405,7 @@ export class FirestoreSyncService {
         categoriesSnap,
         couponsSnap,
         ordersSnap,
+        reviewsSnap,
         mediaSnap,
         adminUsersSnap,
         settingsDocSnap,
@@ -406,6 +416,7 @@ export class FirestoreSyncService {
         db.collection('categories').get(),
         db.collection('coupons').get(),
         db.collection('orders').get(),
+        db.collection('reviews').get(),
         db.collection('media').get(),
         db.collection('adminUsers').get(),
         db.collection('settings').doc('store_settings').get(),
@@ -506,6 +517,8 @@ export class FirestoreSyncService {
           newArrival: Boolean(data.newArrival),
           status,
           advanceAmount: typeof data.advanceAmount === 'number' ? data.advanceAmount : Number(data.advanceAmount) || 0,
+          rating: typeof data.rating === 'number' && !isNaN(data.rating) ? data.rating : 0,
+          reviewCount: typeof data.reviewCount === 'number' && !isNaN(data.reviewCount) ? data.reviewCount : 0,
           fabric: typeof data.fabric === 'string' ? data.fabric : '100% Combed Compact Cotton',
           gsm: typeof data.gsm === 'number' ? data.gsm : 240,
           fitType: typeof data.fitType === 'string' ? data.fitType : 'Drop Shoulder',
@@ -521,6 +534,18 @@ export class FirestoreSyncService {
         return {
           ...data,
           id: data.id || doc.id,
+          name: String(data.name || ''),
+          nameBn: data.nameBn ?? '',
+          slug: String(data.slug || ''),
+          description: data.description || '',
+          descriptionBn: data.descriptionBn ?? '',
+          image: typeof data.image === 'string' ? data.image : '',
+          displayOrder: typeof data.displayOrder === 'number' ? data.displayOrder : 99,
+          active: data.active !== false,
+          showOnHomePage: data.showOnHomePage !== false,
+          showWhenEmpty: data.showWhenEmpty === true,
+          customBadgeText: typeof data.customBadgeText === 'string' ? data.customBadgeText : '',
+          customBadgeTextBn: typeof data.customBadgeTextBn === 'string' ? data.customBadgeTextBn : '',
         };
       });
 
@@ -537,6 +562,30 @@ export class FirestoreSyncService {
         return {
           ...data,
           id: data.id || doc.id,
+        };
+      });
+
+      const reviews: DbReview[] = reviewsSnap.docs.map((doc) => {
+        const data = (doc.data() || {}) as Record<string, any>;
+        const rawStatus = String(data.status || 'pending').toLowerCase().trim();
+        const status: 'pending' | 'published' | 'hidden' =
+          rawStatus === 'published' || rawStatus === 'hidden' || rawStatus === 'pending'
+            ? rawStatus
+            : 'pending';
+        return {
+          id: String(data.id || doc.id),
+          productId: String(data.productId || ''),
+          productName: typeof data.productName === 'string' ? data.productName : undefined,
+          rating: Math.min(5, Math.max(1, Math.round(Number(data.rating) || 5))),
+          name: String(data.name || 'Customer').trim(),
+          comment: String(data.comment || '').trim(),
+          phoneOrOrderNumber:
+            typeof data.phoneOrOrderNumber === 'string' && data.phoneOrOrderNumber.trim()
+              ? data.phoneOrOrderNumber.trim()
+              : undefined,
+          status,
+          createdAt: typeof data.createdAt === 'string' && data.createdAt ? data.createdAt : new Date().toISOString(),
+          updatedAt: typeof data.updatedAt === 'string' && data.updatedAt ? data.updatedAt : new Date().toISOString(),
         };
       });
 
@@ -582,6 +631,7 @@ export class FirestoreSyncService {
         categories,
         coupons,
         orders,
+        reviews,
         media,
         adminUsers,
         storeSettings,
@@ -596,6 +646,7 @@ export class FirestoreSyncService {
         categories: [],
         coupons: [],
         orders: [],
+        reviews: [],
         media: [],
         adminUsers: [],
         storeSettings: null,
@@ -888,6 +939,74 @@ export class FirestoreSyncService {
       for (const coupon of coupons.slice(0, 450)) {
         const ref = db.collection('coupons').doc(coupon.id);
         batch.set(ref, sanitizeForFirestore({ ...coupon }), { merge: true });
+      }
+      await batch.commit();
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async syncReview(review: DbReview): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db) return;
+    try {
+      const payload = sanitizeForFirestore({
+        id: String(review.id),
+        productId: String(review.productId),
+        productName: review.productName ? String(review.productName) : undefined,
+        rating: Math.min(5, Math.max(1, Math.round(Number(review.rating) || 5))),
+        name: String(review.name || '').trim(),
+        comment: String(review.comment || '').trim(),
+        phoneOrOrderNumber:
+          review.phoneOrOrderNumber && String(review.phoneOrOrderNumber).trim()
+            ? String(review.phoneOrOrderNumber).trim()
+            : undefined,
+        status: review.status || 'pending',
+        createdAt: review.createdAt || new Date().toISOString(),
+        updatedAt: review.updatedAt || new Date().toISOString(),
+      });
+      await db.collection('reviews').doc(review.id).set(payload, { merge: true });
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async deleteReview(reviewId: string): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db) return;
+    try {
+      await db.collection('reviews').doc(reviewId).delete();
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }
+
+  static async syncAllReviews(reviews: DbReview[]): Promise<void> {
+    const db = getAdminFirestore();
+    if (!db || reviews.length === 0) return;
+    try {
+      const batch = db.batch();
+      for (const review of reviews.slice(0, 450)) {
+        const ref = db.collection('reviews').doc(review.id);
+        batch.set(
+          ref,
+          sanitizeForFirestore({
+            id: String(review.id),
+            productId: String(review.productId),
+            productName: review.productName ? String(review.productName) : undefined,
+            rating: Math.min(5, Math.max(1, Math.round(Number(review.rating) || 5))),
+            name: String(review.name || '').trim(),
+            comment: String(review.comment || '').trim(),
+            phoneOrOrderNumber:
+              review.phoneOrOrderNumber && String(review.phoneOrOrderNumber).trim()
+                ? String(review.phoneOrOrderNumber).trim()
+                : undefined,
+            status: review.status || 'pending',
+            createdAt: review.createdAt || new Date().toISOString(),
+            updatedAt: review.updatedAt || new Date().toISOString(),
+          }),
+          { merge: true }
+        );
       }
       await batch.commit();
     } catch (err) {

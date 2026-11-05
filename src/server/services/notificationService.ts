@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { DbOrder } from '../db/types';
+import { DbOrder, DbReview } from '../db/types';
 
 export interface NotificationResult {
   channel: 'email' | 'sms' | 'telegram';
@@ -28,6 +28,18 @@ export class NotificationService {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  /**
+   * Redacts any Telegram bot token or full api.telegram.org URL from error messages before logging
+   */
+  static redactTelegramSensitiveText(input: unknown, botToken?: string): string {
+    let str = String(input ?? '');
+    if (botToken && botToken.trim()) {
+      str = str.split(botToken.trim()).join('[REDACTED_TOKEN]');
+    }
+    str = str.replace(/https?:\/\/api\.telegram\.org\/bot[^\s/"']+(\/[^\s"']*)?/gi, 'https://api.telegram.org/bot[REDACTED]');
+    return str;
   }
 
   /**
@@ -160,10 +172,33 @@ export class NotificationService {
   }
 
   /**
-   * Send a Telegram message using TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from environment variables.
-   * Never throws; logs errors and skips silently (logging once) when env vars are missing.
+   * Format the Telegram message when a customer submits a product review
    */
-  static async sendTelegramMessage(htmlText: string): Promise<NotificationResult> {
+  static formatTelegramReviewSubmittedMessage(review: DbReview, productName?: string): string {
+    const esc = this.escapeTelegramHtml.bind(this);
+    const rating = Math.min(5, Math.max(1, Math.round(Number(review.rating) || 5)));
+    const stars = '★'.repeat(rating) + '☆'.repeat(5 - rating) + ` (${rating}/5)`;
+    const statusLabel = review.status === 'published' ? 'published' : 'pending approval';
+    const resolvedProductName = productName || review.productName || review.productId || 'Product';
+
+    const lines: string[] = [
+      `⭐ <b>NEW CUSTOMER REVIEW</b>`,
+      `<b>Product:</b> ${esc(resolvedProductName)}`,
+      `<b>Stars:</b> ${esc(stars)}`,
+      `<b>Customer:</b> ${esc(review.name)}`,
+      `<b>Comment:</b> ${esc(review.comment)}`,
+      `<b>Status:</b> <b>${esc(statusLabel)}</b>`,
+      `<b>Time:</b> ${esc(this.formatOrderTimestamp(review.createdAt))}`,
+      `<b>Note:</b> Open Admin &gt; Reviews to approve`,
+    ];
+    return lines.join('\n');
+  }
+
+  /**
+   * Send a Telegram message using TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from environment variables.
+   * Never throws; logs errors (never logging the token or full URL) and skips silently (logging once) when env vars are missing.
+   */
+  static async sendTelegramMessage(htmlText: string, maxRetries: number = 0): Promise<NotificationResult> {
     const botToken = process.env.TELEGRAM_BOT_TOKEN?.trim();
     const chatId = process.env.TELEGRAM_CHAT_ID?.trim();
 
@@ -182,50 +217,62 @@ export class NotificationService {
       };
     }
 
-    try {
-      const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text: htmlText,
-          parse_mode: 'HTML',
-          disable_web_page_preview: true,
-        }),
-        signal: AbortSignal.timeout(8000),
-      });
+    const totalAttempts = Math.max(1, maxRetries + 1);
+    let lastError = 'Telegram request failed';
 
-      if (!response.ok) {
-        const errBody = await response.text().catch(() => '');
-        console.error(
-          `[NotificationService] Telegram API error (${response.status}): ${errBody.slice(0, 300)}`
-        );
-        return {
-          channel: 'telegram',
-          recipient: chatId,
-          success: false,
-          error: `HTTP ${response.status}`,
-        };
+    for (let attempt = 1; attempt <= totalAttempts; attempt++) {
+      try {
+        const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: chatId,
+            text: htmlText,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true,
+          }),
+          signal: AbortSignal.timeout(8000),
+        });
+
+        if (!response.ok) {
+          const errBody = await response.text().catch(() => '');
+          const safeBody = this.redactTelegramSensitiveText(errBody.slice(0, 200), botToken);
+          lastError = `HTTP ${response.status}`;
+          if (attempt === totalAttempts) {
+            console.error(
+              `[NotificationService] Telegram API error (${response.status}): ${safeBody}`
+            );
+          }
+        } else {
+          const data = (await response.json().catch(() => ({}))) as any;
+          return {
+            channel: 'telegram',
+            recipient: chatId,
+            success: true,
+            messageId: data?.result?.message_id ? String(data.result.message_id) : `tg-${Date.now()}`,
+            simulated: false,
+          };
+        }
+      } catch (err: any) {
+        const safeErr = this.redactTelegramSensitiveText(err?.message || err, botToken);
+        lastError = safeErr || 'Telegram request failed';
+        if (attempt === totalAttempts) {
+          console.error('[NotificationService] Failed to send Telegram notification:', safeErr);
+        }
       }
 
-      const data = (await response.json().catch(() => ({}))) as any;
-      return {
-        channel: 'telegram',
-        recipient: chatId,
-        success: true,
-        messageId: data?.result?.message_id ? String(data.result.message_id) : `tg-${Date.now()}`,
-        simulated: false,
-      };
-    } catch (err: any) {
-      console.error('[NotificationService] Failed to send Telegram notification:', err?.message || err);
-      return {
-        channel: 'telegram',
-        recipient: chatId,
-        success: false,
-        error: err?.message || 'Telegram request failed',
-      };
+      if (attempt < totalAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+      }
     }
+
+    return {
+      channel: 'telegram',
+      recipient: chatId,
+      success: false,
+      error: lastError,
+    };
   }
 
   static async sendTelegramOrderCreated(order: DbOrder): Promise<NotificationResult> {
@@ -248,6 +295,16 @@ export class NotificationService {
   ): Promise<NotificationResult> {
     return this.sendTelegramMessage(
       this.formatTelegramPaymentStatusChangedMessage(order, newPaymentStatus, updatedBy, note)
+    );
+  }
+
+  static async sendTelegramReviewSubmitted(
+    review: DbReview,
+    productName?: string
+  ): Promise<NotificationResult> {
+    return this.sendTelegramMessage(
+      this.formatTelegramReviewSubmittedMessage(review, productName),
+      2
     );
   }
 

@@ -19,8 +19,15 @@ import {
   DbProduct,
   DbProductImage,
   DbProductVariant,
+  DbReview,
   DbSheetImportHistoryItem,
   DbStoreSettings,
+  DbHomepageSettings,
+  EnrichedCategory,
+  HeroStatConfig,
+  ResolvedFeaturedHeroCard,
+  ResolvedHomepageData,
+  ReviewStatus,
 } from './types';
 import { FirestoreSyncService, isTestEnvironment } from '../services/firestoreSyncService';
 import {
@@ -445,6 +452,17 @@ export function normalizeProduct(raw: any, idx: number = 0): DbProduct {
     typeof target.advanceAmount === 'number' && !isNaN(target.advanceAmount)
       ? Math.max(0, target.advanceAmount)
       : Math.max(0, Number(target.advanceAmount) || 0);
+  target.rating =
+    typeof target.rating === 'number' && !isNaN(target.rating) && target.rating > 0
+      ? Number(target.rating.toFixed(1))
+      : 0;
+  target.reviewCount =
+    typeof target.reviewCount === 'number' && !isNaN(target.reviewCount) && target.reviewCount > 0
+      ? Math.max(0, Math.floor(target.reviewCount))
+      : 0;
+  if (target.reviewCount === 0) {
+    target.rating = 0;
+  }
   target.fabric = typeof target.fabric === 'string' ? target.fabric : '100% Combed Compact Cotton';
   target.gsm =
     target.gsm !== undefined && target.gsm !== null && !isNaN(Number(target.gsm))
@@ -602,10 +620,175 @@ interface StoreData {
   storeSettings: DbStoreSettings;
   customers: DbCustomer[];
   orders: DbOrder[];
+  reviews: DbReview[];
   auditLogs: DbAuditLog[];
   media: DbMediaItem[];
   payments: DbPaymentRecord[];
   sheetImports: DbSheetImportHistoryItem[];
+}
+
+export function getDefaultHomepageSettings(): DbHomepageSettings {
+  return {
+    featuredCardSource: 'product',
+    featuredProductId: '',
+    featuredCustomImageUrl: '',
+    featuredCustomTitleEn: '',
+    featuredCustomTitleBn: '',
+    featuredCustomPrice: '',
+    featuredCustomLink: '',
+    featuredLabelEn: 'FEATURED FIT',
+    featuredLabelBn: 'ফিচার্ড ফিট',
+    heroStats: [
+      {
+        id: 'stat-1',
+        value: '240-380',
+        valueBn: '২৪০-৩৮০',
+        label: 'Heavyweight GSM',
+        labelBn: 'হেভিওয়েট জিএসএম',
+        enabled: true,
+      },
+      {
+        id: 'stat-2',
+        value: '24-48h',
+        valueBn: '২৪-৪৮ ঘণ্টা',
+        label: 'Dhaka Fast Delivery',
+        labelBn: 'দ্রুত ঢাকা ডেলিভারি',
+        enabled: true,
+      },
+      {
+        id: 'stat-3',
+        value: '100%',
+        valueBn: '১০০%',
+        label: 'Combed Cotton',
+        labelBn: 'কম্বড কটন',
+        enabled: true,
+      },
+    ],
+    announcementEnabled: true,
+    announcementTextEn: "🔥 NEW STREET DROP LIVE! EXPLORE ROCK'S EXCLUSIVE STREETWEAR COLLECTION",
+    announcementTextBn: "🔥 নতুন ড্রপ লাইভ! ROCK'S এর এক্সক্লুসিভ স্ট্রিটওয়্যার কালেকশন এখন শপে",
+    heroBadgeEn: 'NEW COLLECTION',
+    heroBadgeBn: 'নতুন কালেকশন ড্রপ ২০২৬',
+    heroHeadingLine1En: 'OWN YOUR',
+    heroHeadingLine1Bn: 'তৈরি করো তোমার',
+    heroHeadingHighlightEn: 'STREET STYLE.',
+    heroHeadingHighlightBn: 'অনন্য স্টাইল',
+    heroSubtitleEn:
+      'Oversized fits. Bold graphics. Your own identity. Engineered in Dhaka with heavyweight combed cotton and authentic urban drapes.',
+    heroSubtitleBn:
+      'খাঁটি ওভারসাইজড সিলুয়েট, ড্রপ শোল্ডার কাট এবং প্রিমিয়াম ২৪০-৩৮০ জিএসএম কটন। ঢাকার রাজপথের জন্য তৈরি আপনার নিজস্ব স্বতন্ত্র স্টাইল।',
+    heroPrimaryBtnTextEn: 'SHOP COLLECTION',
+    heroPrimaryBtnTextBn: 'কালেকশন দেখুন',
+    heroPrimaryBtnLink: '/shop',
+    heroSecondaryBtnTextEn: 'EXPLORE STYLES',
+    heroSecondaryBtnTextBn: 'ড্রপ শোল্ডার টি-শার্ট',
+    heroSecondaryBtnLink: '/category/drop-shoulder',
+  };
+}
+
+const LEGACY_SEED_CATEGORY_STOCK_PHOTOS = new Set([
+  'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?w=800&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1517445312882-bc9910d016b7?w=800&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=800&auto=format&fit=crop&q=80',
+  'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=800&auto=format&fit=crop&q=80',
+]);
+
+export function toBanglaDigits(num: number): string {
+  return String(Math.max(0, Math.floor(num))).replace(/[0-9]/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
+}
+
+export function validateCategoryImageUrl(rawUrl?: unknown): { valid: boolean; url: string; error?: string } {
+  if (rawUrl === undefined || rawUrl === null || String(rawUrl).trim() === '') {
+    return { valid: true, url: '' };
+  }
+  const trimmed = String(rawUrl).trim();
+  if (/^data:/i.test(trimmed) || trimmed.toLowerCase().includes('base64')) {
+    return {
+      valid: false,
+      url: '',
+      error: 'Base64 images are not allowed. Please provide a short https:// image URL (such as Cloudinary).',
+    };
+  }
+  if (!/^https:\/\//i.test(trimmed)) {
+    return {
+      valid: false,
+      url: '',
+      error: 'Category card image URL must start with https://',
+    };
+  }
+  if (trimmed.length > 2048) {
+    return {
+      valid: false,
+      url: '',
+      error: 'Category card image URL is too long (maximum 2048 characters).',
+    };
+  }
+  return { valid: true, url: trimmed };
+}
+
+const CORE_HOME_CATEGORY_SLUGS = new Set([
+  'drop-shoulder',
+  'hoodies',
+  'baggy-pants',
+  'plus-oversized',
+]);
+
+export function normalizeCategory(raw: Partial<DbCategory>, idx: number = 0): DbCategory {
+  const now = new Date().toISOString();
+  const rawImage = typeof raw?.image === 'string' ? raw.image.trim() : '';
+  // Strip legacy default stock photos from unmigrated seed categories so they use real product image fallback
+  const isUnmigratedLegacyStock =
+    raw?.showOnHomePage === undefined && LEGACY_SEED_CATEGORY_STOCK_PHOTOS.has(rawImage);
+  const cleanImage = isUnmigratedLegacyStock ? '' : rawImage;
+
+  const cleanName = typeof raw?.name === 'string' && raw.name.trim() ? raw.name.trim() : `Category ${idx + 1}`;
+  const cleanSlug =
+    typeof raw?.slug === 'string' && raw.slug.trim()
+      ? raw.slug
+          .toLowerCase()
+          .trim()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '')
+      : cleanName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/(^-|-$)/g, '');
+
+  const isCoreHome = CORE_HOME_CATEGORY_SLUGS.has(cleanSlug);
+  const isLegacySecondary =
+    cleanSlug === 'anime-streetwear' || cleanSlug === 'oversized-tees';
+
+  const showOnHomePage =
+    typeof raw?.showOnHomePage === 'boolean'
+      ? raw.showOnHomePage
+      : isLegacySecondary
+      ? false
+      : true;
+
+  const showWhenEmpty =
+    typeof raw?.showWhenEmpty === 'boolean'
+      ? raw.showWhenEmpty
+      : isCoreHome;
+
+  return {
+    id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim() : `cat-${cleanSlug || idx + 1}`,
+    name: cleanName,
+    nameBn: typeof raw?.nameBn === 'string' ? raw.nameBn.trim() : '',
+    slug: cleanSlug || `category-${idx + 1}`,
+    description: typeof raw?.description === 'string' ? raw.description.trim() : '',
+    descriptionBn: typeof raw?.descriptionBn === 'string' ? raw.descriptionBn.trim() : '',
+    image: cleanImage,
+    displayOrder:
+      typeof raw?.displayOrder === 'number' && !isNaN(raw.displayOrder) ? raw.displayOrder : idx + 1,
+    active: raw?.active !== false,
+    showOnHomePage,
+    showWhenEmpty,
+    customBadgeText: typeof raw?.customBadgeText === 'string' ? raw.customBadgeText.trim() : '',
+    customBadgeTextBn: typeof raw?.customBadgeTextBn === 'string' ? raw.customBadgeTextBn.trim() : '',
+    createdAt: typeof raw?.createdAt === 'string' && raw.createdAt ? raw.createdAt : now,
+    updatedAt: typeof raw?.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : now,
+  };
 }
 
 class RocksDatabase {
@@ -631,7 +814,11 @@ class RocksDatabase {
   private init() {
     if (this.inMemoryOnly) {
       this.data = getInitialSeedData();
+      if (!Array.isArray(this.data.reviews)) {
+        this.data.reviews = [];
+      }
       this.data.products = this.data.products.map((p, idx) => normalizeProduct(p, idx));
+      this.recalculateAllProductReviewStats(false);
       this.isLoaded = true;
       return;
     }
@@ -669,6 +856,17 @@ class RocksDatabase {
           this.data.sheetImports = [];
           updated = true;
         }
+        if (!Array.isArray(this.data.reviews)) {
+          this.data.reviews = [];
+          updated = true;
+        }
+        if (this.data.reviews.length === 0) {
+          const sampleReviews = getInitialSeedData().reviews;
+          if (sampleReviews.length > 0) {
+            this.data.reviews = sampleReviews;
+            updated = true;
+          }
+        }
 
         // Auto-sync store branding to official ROCK'S and official hotline
         if (this.data.storeSettings) {
@@ -682,6 +880,10 @@ class RocksDatabase {
           }
           if (this.data.storeSettings.socialFacebook !== 'https://www.facebook.com/share/1YyLbooPsc/') {
             this.data.storeSettings.socialFacebook = 'https://www.facebook.com/share/1YyLbooPsc/';
+            updated = true;
+          }
+          if (this.data.storeSettings.reviewApprovalRequired === undefined) {
+            this.data.storeSettings.reviewApprovalRequired = true;
             updated = true;
           }
         }
@@ -703,9 +905,29 @@ class RocksDatabase {
           this.data.adminUsers = [];
           updated = true;
         }
-        if (!Array.isArray(this.data.categories)) {
-          this.data.categories = getInitialSeedData().categories;
+
+        // In preview and local development, ensure a default admin exists if no admin accounts exist yet
+        if (!this.inMemoryOnly && process.env.NODE_ENV !== 'production' && this.data.adminUsers.length === 0) {
+          const defaultHash = bcrypt.hashSync('admin123', 10);
+          this.data.adminUsers.unshift({
+            id: 'admin-preview-01',
+            email: 'admin@rocksshop.com',
+            passwordHash: defaultHash,
+            name: "ROCK'S Admin",
+            role: 'super_admin',
+            active: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
           updated = true;
+        }
+        if (!Array.isArray(this.data.categories)) {
+          this.data.categories = getInitialSeedData().categories.map((c, idx) => normalizeCategory(c, idx));
+          updated = true;
+        } else {
+          this.data.categories = this.data.categories
+            .filter(Boolean)
+            .map((c, idx) => normalizeCategory(c, idx));
         }
         if (!Array.isArray(this.data.products)) {
           this.data.products = getInitialSeedData().products.map((p, idx) => normalizeProduct(p, idx));
@@ -716,18 +938,27 @@ class RocksDatabase {
           updated = true;
         }
 
+        this.recalculateAllProductReviewStats(false);
         if (updated) this.saveSync();
         this.isLoaded = true;
       } else {
         this.data = getInitialSeedData();
+        if (!Array.isArray(this.data.reviews)) {
+          this.data.reviews = [];
+        }
         this.data.products = this.data.products.map((p, idx) => normalizeProduct(p, idx));
+        this.recalculateAllProductReviewStats(false);
         this.saveSync();
         this.isLoaded = true;
       }
     } catch (err) {
       console.error('Database initialization error, using memory seed:', err);
       this.data = getInitialSeedData();
+      if (!Array.isArray(this.data.reviews)) {
+        this.data.reviews = [];
+      }
       this.data.products = this.data.products.map((p, idx) => normalizeProduct(p, idx));
+      this.recalculateAllProductReviewStats(false);
       this.isLoaded = true;
     }
   }
@@ -823,10 +1054,29 @@ class RocksDatabase {
 
         // 3. Categories: load from Firestore if non-empty; only seed if Firestore is empty
         if (cloud.categories.length > 0) {
-          this.data.categories = cloud.categories.sort(
-            (a, b) => (a.displayOrder ?? 99) - (b.displayOrder ?? 99)
+          const isUnmigratedCloudCats = cloud.categories.every(
+            (c) => (c as any).showOnHomePage === undefined
           );
+          let rawCategories = [...cloud.categories];
+          if (
+            isUnmigratedCloudCats &&
+            !rawCategories.some((c) => c.id === 'cat-plus-oversized' || c.slug === 'plus-oversized')
+          ) {
+            const seedPlusCat = getInitialSeedData().categories.find(
+              (c) => c.id === 'cat-plus-oversized'
+            );
+            if (seedPlusCat) {
+              rawCategories.push(seedPlusCat);
+            }
+          }
+          this.data.categories = rawCategories
+            .map((c, idx) => normalizeCategory(c, idx))
+            .sort((a, b) => (a.displayOrder ?? 99) - (b.displayOrder ?? 99));
+          if (isUnmigratedCloudCats) {
+            await FirestoreSyncService.syncAllCategories(this.data.categories);
+          }
         } else if (this.data.categories.length > 0) {
+          this.data.categories = this.data.categories.map((c, idx) => normalizeCategory(c, idx));
           await FirestoreSyncService.syncAllCategories(this.data.categories);
         }
 
@@ -849,10 +1099,29 @@ class RocksDatabase {
           this.data.storeSettings = {
             ...this.data.storeSettings,
             ...cloud.storeSettings,
+            reviewApprovalRequired:
+              cloud.storeSettings.reviewApprovalRequired !== undefined
+                ? Boolean(cloud.storeSettings.reviewApprovalRequired)
+                : this.data.storeSettings?.reviewApprovalRequired ?? true,
           };
         } else if (this.data.storeSettings) {
+          if (this.data.storeSettings.reviewApprovalRequired === undefined) {
+            this.data.storeSettings.reviewApprovalRequired = true;
+          }
           await FirestoreSyncService.syncStoreSettings(this.data.storeSettings);
         }
+
+        // 6b. Reviews: load from Firestore if non-empty; otherwise sync any local reviews
+        if (Array.isArray(cloud.reviews) && cloud.reviews.length > 0) {
+          this.data.reviews = cloud.reviews.sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+        } else if (Array.isArray(this.data.reviews) && this.data.reviews.length > 0) {
+          await FirestoreSyncService.syncAllReviews(this.data.reviews);
+        }
+
+        // Recompute product ratings and counts strictly from published reviews
+        this.recalculateAllProductReviewStats(true);
 
         // 7. Customers: load from Firestore if non-empty; only seed if Firestore is empty
         if (cloud.customers.length > 0) {
@@ -903,6 +1172,25 @@ class RocksDatabase {
           !cloud.adminUsers.some((u) => u.email.toLowerCase().trim() === adminEmail)
         ) {
           await FirestoreSyncService.syncAdminUser(existingAdmin);
+        }
+      } else if (!this.inMemoryOnly && process.env.NODE_ENV !== 'production' && this.data.adminUsers.length === 0) {
+        const devEmail = 'admin@rocksshop.com';
+        const devPass = 'admin123';
+        const now = new Date().toISOString();
+        const passwordHash = await bcrypt.hash(devPass, 10);
+        const devAdmin: AdminUser = {
+          id: 'admin-preview-01',
+          email: devEmail,
+          passwordHash,
+          name: "ROCK'S Admin",
+          role: 'super_admin',
+          active: true,
+          createdAt: now,
+          updatedAt: now,
+        };
+        this.data.adminUsers.unshift(devAdmin);
+        if (cloud.connected) {
+          await FirestoreSyncService.syncAdminUser(devAdmin);
         }
       }
 
@@ -972,7 +1260,7 @@ class RocksDatabase {
   }): { products: DbProduct[]; total: number } {
     let list = (Array.isArray(this.data.products) ? this.data.products : [])
       .filter(Boolean)
-      .map((p, idx) => normalizeProduct(p, idx));
+      .map((p, idx) => this.withPublishedReviewStats(normalizeProduct(p, idx)));
 
     // For public storefront, treat missing status or 'active' as active
     if (params?.isPublicStore) {
@@ -1067,7 +1355,7 @@ class RocksDatabase {
           (p.nameBn && (p.nameBn.trim() === clean || p.nameBn.trim() === decoded)))
     );
 
-    if (found) return normalizeProduct(found);
+    if (found) return this.withPublishedReviewStats(normalizeProduct(found));
 
     // 2. Resilient partial / fuzzy match (requiring meaningful min-lengths to avoid matching empty strings)
     const strippedClean = clean.replace(/^prod-/, '');
@@ -1104,7 +1392,7 @@ class RocksDatabase {
       return false;
     });
 
-    return found ? normalizeProduct(found) : undefined;
+    return found ? this.withPublishedReviewStats(normalizeProduct(found)) : undefined;
   }
 
   public getProductById(id: string): DbProduct | undefined {
@@ -1113,7 +1401,7 @@ class RocksDatabase {
     const lower = clean.toLowerCase();
     const idx = this.data.products.findIndex((p) => p && (p.id === clean || p.id?.toLowerCase() === lower));
     if (idx === -1) return undefined;
-    this.data.products[idx] = normalizeProduct(this.data.products[idx], idx);
+    this.data.products[idx] = this.withPublishedReviewStats(normalizeProduct(this.data.products[idx], idx));
     return this.data.products[idx];
   }
 
@@ -1230,37 +1518,187 @@ class RocksDatabase {
   }
 
   // ==================== CATEGORIES ====================
-  public getCategories(): DbCategory[] {
-    return [...this.data.categories].sort((a, b) => a.displayOrder - b.displayOrder);
+  public productMatchesCategory(p: DbProduct, cat: DbCategory): boolean {
+    if (!p || !cat) return false;
+    const catIdLower = String(cat.id || '').toLowerCase().trim();
+    const catSlugNorm = String(cat.slug || '').toLowerCase().replace(/^cat-/, '').trim();
+    const catNameLower = String(cat.name || '').toLowerCase().trim();
+
+    const pCatIdLower = String(p.categoryId || '').toLowerCase().trim();
+    const pCatIdNorm = pCatIdLower.replace(/^cat-/, '').trim();
+    const pCatNameLower = String(p.categoryName || '').toLowerCase().trim();
+
+    return Boolean(
+      (catIdLower && pCatIdLower === catIdLower) ||
+        (catSlugNorm && pCatIdNorm === catSlugNorm) ||
+        (catNameLower && pCatNameLower === catNameLower)
+    );
   }
 
-  public getCategoryById(id: string): DbCategory | undefined {
-    return this.data.categories.find((c) => c.id === id);
+  public getActiveProductsForCategory(cat: DbCategory): DbProduct[] {
+    const allProducts = Array.isArray(this.data.products) ? this.data.products : [];
+    return allProducts
+      .filter((p) => p && (!p.status || String(p.status).toLowerCase() === 'active') && this.productMatchesCategory(p, cat))
+      .map((p, idx) => normalizeProduct(p, idx));
   }
 
-  public getCategoryBySlug(slug: string): DbCategory | undefined {
-    return this.data.categories.find((c) => c.slug === slug);
+  public enrichCategory(rawCat: DbCategory, idx: number = 0): EnrichedCategory {
+    const cat = normalizeCategory(rawCat, idx);
+    const activeProducts = this.getActiveProductsForCategory(cat);
+    const activeProductCount = activeProducts.length;
+
+    let firstProductImageUrl = '';
+    for (const prod of activeProducts) {
+      const primaryFromList = Array.isArray(prod.images)
+        ? prod.images.find((img) => img && img.isPrimary && img.url)?.url ||
+          prod.images.find((img) => img && img.url)?.url
+        : '';
+      const candidate = String(primaryFromList || prod.thumbnail || '').trim();
+      if (candidate) {
+        firstProductImageUrl = candidate;
+        break;
+      }
+    }
+
+    const ownImage = (cat.image || '').trim();
+    const resolvedImageUrl = ownImage || firstProductImageUrl || '';
+
+    const customEn = (cat.customBadgeText ?? '').trim();
+    const customBn = (cat.customBadgeTextBn ?? '').trim();
+    const isBadgeNone = customEn.toLowerCase() === 'none' || customBn.toLowerCase() === 'none';
+
+    let badgeTextEn: string | null;
+    let badgeTextBn: string | null;
+
+    if (isBadgeNone) {
+      badgeTextEn = null;
+      badgeTextBn = null;
+    } else if (customEn || customBn) {
+      badgeTextEn = customEn || customBn;
+      badgeTextBn = customBn || customEn;
+    } else {
+      badgeTextEn = `${activeProductCount} ${activeProductCount === 1 ? 'Product' : 'Products'}`;
+      badgeTextBn = `${toBanglaDigits(activeProductCount)}টি পণ্য`;
+    }
+
+    const showOnHomePage = cat.showOnHomePage !== false;
+    const showWhenEmpty = cat.showWhenEmpty === true;
+    const visibleOnHomePage =
+      cat.active !== false && showOnHomePage && (activeProductCount > 0 || showWhenEmpty);
+
+    return {
+      ...cat,
+      showOnHomePage,
+      showWhenEmpty,
+      activeProductCount,
+      firstProductImageUrl,
+      resolvedImageUrl,
+      badgeTextEn,
+      badgeTextBn,
+      visibleOnHomePage,
+    };
   }
 
-  public createCategory(cat: DbCategory): DbCategory {
-    this.data.categories.push(cat);
+  public getCategories(): EnrichedCategory[] {
+    return [...this.data.categories]
+      .map((c, idx) => this.enrichCategory(c, idx))
+      .sort((a, b) => a.displayOrder - b.displayOrder);
+  }
+
+  public getHomeCategories(): EnrichedCategory[] {
+    return this.getCategories().filter((c) => c.visibleOnHomePage);
+  }
+
+  public getCategoryById(id: string): EnrichedCategory | undefined {
+    const idx = this.data.categories.findIndex((c) => c.id === id);
+    if (idx === -1) return undefined;
+    return this.enrichCategory(this.data.categories[idx], idx);
+  }
+
+  public getCategoryBySlug(slug: string): EnrichedCategory | undefined {
+    const clean = String(slug || '').toLowerCase().trim();
+    const idx = this.data.categories.findIndex((c) => String(c.slug || '').toLowerCase().trim() === clean);
+    if (idx === -1) return undefined;
+    return this.enrichCategory(this.data.categories[idx], idx);
+  }
+
+  public createCategory(cat: DbCategory): EnrichedCategory {
+    const imgCheck = validateCategoryImageUrl(cat.image);
+    if (!imgCheck.valid) {
+      throw new Error(imgCheck.error || 'Invalid category image URL');
+    }
+    const normalized = normalizeCategory(
+      {
+        ...cat,
+        image: imgCheck.url,
+      },
+      this.data.categories.length
+    );
+    this.data.categories.push(normalized);
     this.saveSync();
-    FirestoreSyncService.syncCategory(cat).catch(() => {});
-    return cat;
+    FirestoreSyncService.syncCategory(normalized).catch(() => {});
+    return this.enrichCategory(normalized, this.data.categories.length - 1);
   }
 
-  public updateCategory(id: string, updates: Partial<DbCategory>): DbCategory | null {
+  public updateCategory(id: string, updates: Partial<DbCategory>): EnrichedCategory | null {
     const idx = this.data.categories.findIndex((c) => c.id === id);
     if (idx === -1) return null;
 
-    this.data.categories[idx] = {
-      ...this.data.categories[idx],
-      ...updates,
-      updatedAt: new Date().toISOString(),
-    };
+    if (updates.image !== undefined) {
+      const imgCheck = validateCategoryImageUrl(updates.image);
+      if (!imgCheck.valid) {
+        throw new Error(imgCheck.error || 'Invalid category image URL');
+      }
+      updates.image = imgCheck.url;
+    }
+
+    const current = normalizeCategory(this.data.categories[idx], idx);
+    const merged = normalizeCategory(
+      {
+        ...current,
+        ...updates,
+        id: current.id,
+        updatedAt: new Date().toISOString(),
+      },
+      idx
+    );
+
+    this.data.categories[idx] = merged;
     this.saveSync();
-    FirestoreSyncService.syncCategory(this.data.categories[idx]).catch(() => {});
-    return this.data.categories[idx];
+    FirestoreSyncService.syncCategory(merged).catch(() => {});
+    return this.enrichCategory(merged, idx);
+  }
+
+  public reorderCategories(orderedIds: string[]): EnrichedCategory[] {
+    if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+      return this.getCategories();
+    }
+
+    const now = new Date().toISOString();
+    const currentSorted = [...this.data.categories].sort((a, b) => a.displayOrder - b.displayOrder);
+    const idRank = new Map<string, number>();
+    orderedIds.forEach((id, i) => {
+      if (typeof id === 'string' && id.trim()) {
+        idRank.set(id.trim(), i + 1);
+      }
+    });
+
+    let nextFallbackOrder = orderedIds.length + 1;
+    this.data.categories = currentSorted.map((cat, idx) => {
+      const assignedOrder = idRank.get(cat.id) ?? nextFallbackOrder++;
+      return normalizeCategory(
+        {
+          ...cat,
+          displayOrder: assignedOrder,
+          updatedAt: now,
+        },
+        idx
+      );
+    });
+
+    this.saveSync();
+    FirestoreSyncService.syncAllCategories(this.data.categories).catch(() => {});
+    return this.getCategories();
   }
 
   public deleteCategory(id: string): { success: boolean; error?: string } {
@@ -1880,21 +2318,617 @@ class RocksDatabase {
     return false;
   }
 
-  // ==================== STORE SETTINGS ====================
+  // ==================== STORE SETTINGS & HOMEPAGE ====================
   public getSettings(): DbStoreSettings {
-    return { ...this.data.storeSettings };
+    return {
+      ...this.data.storeSettings,
+      reviewApprovalRequired: this.getReviewApprovalRequired(),
+      homepage: this.getHomepageSettings(),
+    };
+  }
+
+  public getHomepageSettings(): DbHomepageSettings {
+    const raw = this.data.storeSettings?.homepage;
+    const defaults = getDefaultHomepageSettings();
+    if (!raw) return defaults;
+    return {
+      ...defaults,
+      ...raw,
+      heroStats:
+        Array.isArray(raw.heroStats) && raw.heroStats.length > 0
+          ? raw.heroStats
+          : defaults.heroStats,
+    };
+  }
+
+  public getResolvedHomepageData(): ResolvedHomepageData {
+    const settings = this.getHomepageSettings();
+    const defaults = getDefaultHomepageSettings();
+
+    let featuredCard: ResolvedFeaturedHeroCard;
+
+    if (settings.featuredCardSource === 'custom') {
+      featuredCard = {
+        source: 'custom',
+        name: settings.featuredCustomTitleEn || "ROCK'S Heavyweight Streetwear",
+        nameBn:
+          settings.featuredCustomTitleBn ||
+          settings.featuredCustomTitleEn ||
+          "রকস হেভিওয়েট স্ট্রিটওয়্যার",
+        priceText: settings.featuredCustomPrice || '৳ ১,২৯০',
+        imageUrl: settings.featuredCustomImageUrl || '',
+        link: settings.featuredCustomLink || '/shop',
+        labelEn: settings.featuredLabelEn || 'FEATURED FIT',
+        labelBn: settings.featuredLabelBn || 'ফিচার্ড ফিট',
+      };
+    } else {
+      // Pick a product mode
+      let targetProduct: DbProduct | null = null;
+      if (settings.featuredProductId) {
+        targetProduct = this.getProductById(settings.featuredProductId) || null;
+        if (targetProduct && targetProduct.status !== 'active') {
+          targetProduct = null;
+        }
+      }
+
+      // Safe fallback if product was deleted or none was selected:
+      // Default to the first featured real product (or first active product in store)
+      if (!targetProduct) {
+        const activeProds = (this.data.products || []).filter((p) => p && p.status === 'active');
+        targetProduct =
+          activeProds.find((p) => p.featured) ||
+          activeProds.find((p) => p.bestseller) ||
+          activeProds[0] ||
+          null;
+      }
+
+      if (targetProduct) {
+        const primaryImg =
+          (Array.isArray(targetProduct.images) &&
+            targetProduct.images.find((img) => img && img.isPrimary)?.url) ||
+          targetProduct.images?.[0]?.url ||
+          targetProduct.thumbnail ||
+          '';
+
+        featuredCard = {
+          source: 'product',
+          productId: targetProduct.id,
+          productSlug: targetProduct.slug,
+          name: targetProduct.name,
+          nameBn: targetProduct.nameBn || targetProduct.name,
+          price: targetProduct.basePrice,
+          priceText: `৳ ${targetProduct.basePrice.toLocaleString('en-IN')}`,
+          imageUrl: primaryImg,
+          link: `/product/${targetProduct.slug}`,
+          labelEn: settings.featuredLabelEn || 'FEATURED FIT',
+          labelBn: settings.featuredLabelBn || 'ফিচার্ড ফিট',
+        };
+      } else {
+        // Safe fallback if no products exist in the store
+        featuredCard = {
+          source: 'product',
+          name: "ROCK'S Heavyweight Streetwear",
+          nameBn: "রকস হেভিওয়েট স্ট্রিটওয়্যার",
+          priceText: '৳ ১,২৯০',
+          imageUrl: '',
+          link: '/shop',
+          labelEn: settings.featuredLabelEn || 'FEATURED FIT',
+          labelBn: settings.featuredLabelBn || 'ফিচার্ড ফিট',
+        };
+      }
+    }
+
+    return {
+      featuredCard,
+      heroStats: (settings.heroStats || defaults.heroStats).filter(
+        (s) => s && s.enabled !== false
+      ),
+      announcement: {
+        enabled: settings.announcementEnabled !== false,
+        textEn: settings.announcementTextEn || defaults.announcementTextEn,
+        textBn: settings.announcementTextBn || defaults.announcementTextBn,
+      },
+      heroContent: {
+        badgeEn: settings.heroBadgeEn || defaults.heroBadgeEn!,
+        badgeBn: settings.heroBadgeBn || defaults.heroBadgeBn!,
+        headingLine1En: settings.heroHeadingLine1En || defaults.heroHeadingLine1En!,
+        headingLine1Bn: settings.heroHeadingLine1Bn || defaults.heroHeadingLine1Bn!,
+        headingHighlightEn: settings.heroHeadingHighlightEn || defaults.heroHeadingHighlightEn!,
+        headingHighlightBn: settings.heroHeadingHighlightBn || defaults.heroHeadingHighlightBn!,
+        subtitleEn: settings.heroSubtitleEn || defaults.heroSubtitleEn!,
+        subtitleBn: settings.heroSubtitleBn || defaults.heroSubtitleBn!,
+        primaryBtnTextEn: settings.heroPrimaryBtnTextEn || defaults.heroPrimaryBtnTextEn!,
+        primaryBtnTextBn: settings.heroPrimaryBtnTextBn || defaults.heroPrimaryBtnTextBn!,
+        primaryBtnLink: settings.heroPrimaryBtnLink || defaults.heroPrimaryBtnLink!,
+        secondaryBtnTextEn: settings.heroSecondaryBtnTextEn || defaults.heroSecondaryBtnTextEn!,
+        secondaryBtnTextBn: settings.heroSecondaryBtnTextBn || defaults.heroSecondaryBtnTextBn!,
+        secondaryBtnLink: settings.heroSecondaryBtnLink || defaults.heroSecondaryBtnLink!,
+      },
+      settings,
+    };
+  }
+
+  public updateHomepageSettings(
+    updates: Partial<DbHomepageSettings>,
+    actorName: string
+  ): DbHomepageSettings {
+    const current = this.getHomepageSettings();
+    const merged: DbHomepageSettings = {
+      ...current,
+      ...updates,
+      heroStats: Array.isArray(updates.heroStats) ? updates.heroStats : current.heroStats,
+    };
+
+    // Validation
+    if (merged.featuredCardSource === 'custom' && merged.featuredCustomImageUrl) {
+      const url = merged.featuredCustomImageUrl.trim();
+      if (url.startsWith('data:image') || url.includes('base64,')) {
+        throw new Error('Base64 images are not allowed. Please provide a direct HTTPS image URL.');
+      }
+      if (!url.startsWith('https://')) {
+        throw new Error('Image URL must be a valid secure URL starting with https://.');
+      }
+      merged.featuredCustomImageUrl = url;
+    }
+
+    this.updateSettings({ homepage: merged }, actorName);
+    return merged;
   }
 
   public updateSettings(updates: Partial<DbStoreSettings>, actorName: string): DbStoreSettings {
+    if (updates.homepage) {
+      if (
+        updates.homepage.featuredCardSource === 'custom' &&
+        updates.homepage.featuredCustomImageUrl
+      ) {
+        const url = updates.homepage.featuredCustomImageUrl.trim();
+        if (url.startsWith('data:image') || url.includes('base64,')) {
+          throw new Error('Base64 images are not allowed. Please provide a direct HTTPS image URL.');
+        }
+        if (!url.startsWith('https://')) {
+          throw new Error('Image URL must be a valid secure URL starting with https://.');
+        }
+      }
+    }
+
     this.data.storeSettings = {
       ...this.data.storeSettings,
       ...updates,
+      reviewApprovalRequired:
+        updates.reviewApprovalRequired !== undefined
+          ? Boolean(updates.reviewApprovalRequired)
+          : this.getReviewApprovalRequired(),
       updatedAt: new Date().toISOString(),
       updatedBy: actorName,
     };
     this.saveSync();
     FirestoreSyncService.syncStoreSettings(this.data.storeSettings).catch(() => {});
     return this.data.storeSettings;
+  }
+
+  // ==================== CUSTOMER REVIEWS ====================
+  public getReviewApprovalRequired(): boolean {
+    return this.data.storeSettings?.reviewApprovalRequired !== false;
+  }
+
+  public setReviewApprovalRequired(enabled: boolean, actorName: string = 'Admin'): DbStoreSettings {
+    return this.updateSettings({ reviewApprovalRequired: Boolean(enabled) }, actorName);
+  }
+
+  private computePublishedStatsForProductId(productId: string): {
+    averageRating: number;
+    reviewCount: number;
+  } {
+    const reviews = Array.isArray(this.data.reviews) ? this.data.reviews : [];
+    const published = reviews.filter(
+      (r) =>
+        r &&
+        r.status === 'published' &&
+        String(r.productId).toLowerCase() === String(productId).toLowerCase()
+    );
+    const reviewCount = published.length;
+    if (reviewCount === 0) {
+      return { averageRating: 0, reviewCount: 0 };
+    }
+    const sum = published.reduce(
+      (acc, r) => acc + Math.min(5, Math.max(1, Math.round(Number(r.rating) || 0))),
+      0
+    );
+    const averageRating = Number((sum / reviewCount).toFixed(1));
+    return { averageRating, reviewCount };
+  }
+
+  private withPublishedReviewStats(product: DbProduct): DbProduct {
+    const { averageRating, reviewCount } = this.computePublishedStatsForProductId(product.id);
+    product.rating = averageRating;
+    product.reviewCount = reviewCount;
+    return product;
+  }
+
+  public recalculateProductReviewStats(
+    productId: string,
+    syncToCloud: boolean = true
+  ): { averageRating: number; reviewCount: number } {
+    const { averageRating, reviewCount } = this.computePublishedStatsForProductId(productId);
+    const idx = this.data.products.findIndex(
+      (p) => p && String(p.id).toLowerCase() === String(productId).toLowerCase()
+    );
+    if (idx !== -1) {
+      const prod = this.data.products[idx];
+      prod.rating = averageRating;
+      prod.reviewCount = reviewCount;
+      prod.updatedAt = new Date().toISOString();
+      if (syncToCloud) {
+        const guard = wouldRemoveOrShortenImageData(prod, prod);
+        if (!guard.unsafe) {
+          FirestoreSyncService.syncProduct(prod).catch(() => {});
+        }
+      }
+    }
+    return { averageRating, reviewCount };
+  }
+
+  public recalculateAllProductReviewStats(syncChangedToCloud: boolean = false): void {
+    if (!Array.isArray(this.data.products)) return;
+    for (const prod of this.data.products) {
+      if (!prod) continue;
+      const prevRating = prod.rating || 0;
+      const prevCount = prod.reviewCount || 0;
+      const { averageRating, reviewCount } = this.computePublishedStatsForProductId(prod.id);
+      prod.rating = averageRating;
+      prod.reviewCount = reviewCount;
+      if (syncChangedToCloud && (prevRating !== averageRating || prevCount !== reviewCount)) {
+        const guard = wouldRemoveOrShortenImageData(prod, prod);
+        if (!guard.unsafe) {
+          FirestoreSyncService.syncProduct(prod).catch(() => {});
+        }
+      }
+    }
+  }
+
+  public getPublishedReviewsForProduct(productIdentifier: string): {
+    productId: string;
+    averageRating: number;
+    reviewCount: number;
+    reviews: {
+      id: string;
+      productId: string;
+      rating: number;
+      name: string;
+      comment: string;
+      createdAt: string;
+    }[];
+  } {
+    const foundProduct = this.findProduct(productIdentifier);
+    const resolvedProductId = foundProduct ? foundProduct.id : String(productIdentifier || '').trim();
+    const allReviews = Array.isArray(this.data.reviews) ? this.data.reviews : [];
+
+    const published = allReviews
+      .filter(
+        (r) =>
+          r &&
+          r.status === 'published' &&
+          String(r.productId).toLowerCase() === resolvedProductId.toLowerCase()
+      )
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .map((r) => ({
+        id: r.id,
+        productId: r.productId,
+        rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
+        name: r.name,
+        comment: r.comment,
+        createdAt: r.createdAt,
+      }));
+
+    const reviewCount = published.length;
+    const averageRating =
+      reviewCount > 0
+        ? Number((published.reduce((sum, r) => sum + r.rating, 0) / reviewCount).toFixed(1))
+        : 0;
+
+    return {
+      productId: resolvedProductId,
+      averageRating,
+      reviewCount,
+      reviews: published,
+    };
+  }
+
+  public hasDuplicateReview(productId: string, name: string, comment: string): boolean {
+    const normProductId = String(productId || '').trim().toLowerCase();
+    const normName = String(name || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+    const normComment = String(comment || '')
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, ' ');
+
+    const allReviews = Array.isArray(this.data.reviews) ? this.data.reviews : [];
+    return allReviews.some((r) => {
+      if (!r) return false;
+      const rProd = String(r.productId || '').trim().toLowerCase();
+      const rName = String(r.name || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+      const rComment = String(r.comment || '')
+        .trim()
+        .toLowerCase()
+        .replace(/\s+/g, ' ');
+      return rProd === normProductId && rName === normName && rComment === normComment;
+    });
+  }
+
+  public createReview(input: {
+    productId: string;
+    rating: number;
+    name: string;
+    comment: string;
+    phoneOrOrderNumber?: string;
+    status?: ReviewStatus;
+    createdAt?: string;
+    createdByAdmin?: boolean;
+    adminActorName?: string;
+  }): {
+    success: boolean;
+    review?: DbReview;
+    averageRating?: number;
+    reviewCount?: number;
+    error?: string;
+  } {
+    const product = this.findProduct(input.productId);
+    if (!product) {
+      return { success: false, error: 'Product not found' };
+    }
+
+    if (!Array.isArray(this.data.reviews)) {
+      this.data.reviews = [];
+    }
+
+    const now = new Date().toISOString();
+    const approvalRequired = this.getReviewApprovalRequired();
+    const initialStatus: ReviewStatus =
+      input.status && (input.status === 'published' || input.status === 'pending' || input.status === 'hidden')
+        ? input.status
+        : approvalRequired
+        ? 'pending'
+        : 'published';
+
+    const customDate =
+      input.createdAt && !isNaN(new Date(input.createdAt).getTime())
+        ? new Date(input.createdAt).toISOString()
+        : now;
+
+    const review: DbReview = {
+      id: `rev-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`,
+      productId: product.id,
+      productName: product.name,
+      rating: Math.min(5, Math.max(1, Math.round(Number(input.rating)))),
+      name: String(input.name).trim(),
+      comment: String(input.comment).trim(),
+      ...(input.phoneOrOrderNumber && String(input.phoneOrOrderNumber).trim()
+        ? { phoneOrOrderNumber: String(input.phoneOrOrderNumber).trim() }
+        : {}),
+      status: initialStatus,
+      createdAt: customDate,
+      updatedAt: now,
+      ...(input.createdByAdmin ? { createdByAdmin: true } : {}),
+      ...(input.adminActorName ? { adminActorName: input.adminActorName } : {}),
+    };
+
+    this.data.reviews.unshift(review);
+    const stats = this.recalculateProductReviewStats(product.id, true);
+
+    if (input.createdByAdmin) {
+      this.addAuditLog({
+        id: `audit-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+        actorId: 'admin',
+        actorName: input.adminActorName || 'Admin',
+        actorRole: 'admin',
+        action: 'create_review',
+        targetType: 'review',
+        targetId: review.id,
+        details: {
+          productId: product.id,
+          productName: product.name,
+          rating: review.rating,
+          reviewerName: review.name,
+          status: review.status,
+        },
+        timestamp: now,
+      });
+    }
+
+    this.saveSync();
+    FirestoreSyncService.syncReview(review).catch(() => {});
+
+    return {
+      success: true,
+      review,
+      averageRating: stats.averageRating,
+      reviewCount: stats.reviewCount,
+    };
+  }
+
+  public getAdminReviews(params?: {
+    status?: string;
+    productId?: string;
+    search?: string;
+  }): {
+    reviews: DbReview[];
+    total: number;
+    pendingCount: number;
+    publishedCount: number;
+    hiddenCount: number;
+    reviewApprovalRequired: boolean;
+  } {
+    const allReviews = (Array.isArray(this.data.reviews) ? this.data.reviews : [])
+      .filter(Boolean)
+      .map((r) => {
+        const prod = this.getProductById(r.productId);
+        return {
+          ...r,
+          productName: prod?.name || r.productName || r.productId,
+        };
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const pendingCount = allReviews.filter((r) => r.status === 'pending').length;
+    const publishedCount = allReviews.filter((r) => r.status === 'published').length;
+    const hiddenCount = allReviews.filter((r) => r.status === 'hidden').length;
+
+    let filtered = [...allReviews];
+
+    if (params?.status && params.status !== 'all') {
+      const targetStatus = params.status.toLowerCase().trim();
+      filtered = filtered.filter((r) => r.status === targetStatus);
+    }
+
+    if (params?.productId && params.productId !== 'all') {
+      const targetProdId = params.productId.toLowerCase().trim();
+      filtered = filtered.filter((r) => String(r.productId).toLowerCase() === targetProdId);
+    }
+
+    if (params?.search && params.search.trim()) {
+      const q = params.search.toLowerCase().trim();
+      filtered = filtered.filter(
+        (r) =>
+          String(r.name || '')
+            .toLowerCase()
+            .includes(q) ||
+          String(r.comment || '')
+            .toLowerCase()
+            .includes(q) ||
+          String(r.productName || '')
+            .toLowerCase()
+            .includes(q) ||
+          String(r.phoneOrOrderNumber || '')
+            .toLowerCase()
+            .includes(q)
+      );
+    }
+
+    return {
+      reviews: filtered,
+      total: filtered.length,
+      pendingCount,
+      publishedCount,
+      hiddenCount,
+      reviewApprovalRequired: this.getReviewApprovalRequired(),
+    };
+  }
+
+  public getPendingReviewsCount(): number {
+    const allReviews = Array.isArray(this.data.reviews) ? this.data.reviews : [];
+    return allReviews.filter((r) => r && r.status === 'pending').length;
+  }
+
+  public getReviewById(id: string): DbReview | undefined {
+    if (!id || !Array.isArray(this.data.reviews)) return undefined;
+    return this.data.reviews.find((r) => r && r.id === id);
+  }
+
+  public updateReviewStatus(
+    id: string,
+    status: ReviewStatus,
+    actorName: string = 'Admin'
+  ): {
+    review: DbReview;
+    averageRating: number;
+    reviewCount: number;
+  } | null {
+    if (!Array.isArray(this.data.reviews)) return null;
+    const idx = this.data.reviews.findIndex((r) => r && r.id === id);
+    if (idx === -1) return null;
+
+    const prevStatus = this.data.reviews[idx].status;
+    this.data.reviews[idx] = {
+      ...this.data.reviews[idx],
+      status,
+      updatedAt: new Date().toISOString(),
+    };
+
+    const updated = this.data.reviews[idx];
+    const stats = this.recalculateProductReviewStats(updated.productId, true);
+
+    this.addAuditLog({
+      id: `audit-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+      actorId: 'admin',
+      actorName,
+      actorRole: 'admin',
+      action: `review_${status}`,
+      targetType: 'review',
+      targetId: updated.id,
+      details: {
+        productId: updated.productId,
+        productName: updated.productName,
+        reviewerName: updated.name,
+        rating: updated.rating,
+        previousStatus: prevStatus,
+        newStatus: status,
+        productAverageRating: stats.averageRating,
+        productReviewCount: stats.reviewCount,
+      },
+      timestamp: new Date().toISOString(),
+    });
+
+    this.saveSync();
+    FirestoreSyncService.syncReview(updated).catch(() => {});
+
+    return {
+      review: updated,
+      averageRating: stats.averageRating,
+      reviewCount: stats.reviewCount,
+    };
+  }
+
+  public deleteReview(
+    id: string,
+    actorName: string = 'Admin'
+  ): {
+    deleted: boolean;
+    productId?: string;
+    averageRating?: number;
+    reviewCount?: number;
+  } {
+    if (!Array.isArray(this.data.reviews)) return { deleted: false };
+    const existing = this.data.reviews.find((r) => r && r.id === id);
+    if (!existing) return { deleted: false };
+
+    this.data.reviews = this.data.reviews.filter((r) => r && r.id !== id);
+    const stats = this.recalculateProductReviewStats(existing.productId, true);
+
+    this.addAuditLog({
+      id: `audit-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+      actorId: 'admin',
+      actorName,
+      actorRole: 'admin',
+      action: 'review_deleted',
+      targetType: 'review',
+      targetId: existing.id,
+      details: {
+        productId: existing.productId,
+        productName: existing.productName,
+        reviewerName: existing.name,
+        rating: existing.rating,
+        previousStatus: existing.status,
+        productAverageRating: stats.averageRating,
+        productReviewCount: stats.reviewCount,
+      },
+      timestamp: new Date().toISOString(),
+    });
+
+    this.saveSync();
+    FirestoreSyncService.deleteReview(id).catch(() => {});
+
+    return {
+      deleted: true,
+      productId: existing.productId,
+      averageRating: stats.averageRating,
+      reviewCount: stats.reviewCount,
+    };
   }
 
   // ==================== AUDIT LOGS ====================
@@ -1908,7 +2942,8 @@ class RocksDatabase {
     FirestoreSyncService.syncAuditLog(entry).catch(() => {});
   }
 
-  public getAuditLogs(limit: number = 100): DbAuditLog[] {
+  public getAuditLogs(limitOrOptions: number | { limit?: number } = 100): DbAuditLog[] {
+    const limit = typeof limitOrOptions === 'number' ? limitOrOptions : (limitOrOptions?.limit ?? 100);
     return this.data.auditLogs.slice(0, limit);
   }
 

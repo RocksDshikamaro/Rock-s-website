@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { AdminRole, DbCategory, DbCoupon, DbCustomer, DbMediaItem, DbOrder, DbProduct, DbStoreSettings } from '../server/db/types';
+import { AdminRole, DbCategory, DbCoupon, DbCustomer, DbMediaItem, DbOrder, DbProduct, DbReview, DbStoreSettings, DbHomepageSettings, EnrichedCategory, ResolvedHomepageData, ReviewStatus } from '../server/db/types';
 
 const API_BASE = '/api';
 
@@ -155,35 +155,46 @@ export class AdminService {
   }
 
   // ==================== CATEGORIES ====================
-  static async getCategories() {
+  static async getCategories(): Promise<EnrichedCategory[]> {
     const res = await fetch(`${API_BASE}/categories/admin/all`, {
       headers: getAuthHeaders(),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to load categories');
-    return data.categories as DbCategory[];
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) throw new Error(data.error || 'Failed to load categories');
+    return data.categories as EnrichedCategory[];
   }
 
-  static async createCategory(cat: Partial<DbCategory>) {
+  static async createCategory(cat: Partial<DbCategory>): Promise<EnrichedCategory> {
     const res = await fetch(`${API_BASE}/categories/admin/create`, {
       method: 'POST',
       headers: getAuthHeaders(),
       body: JSON.stringify(cat),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to create category');
-    return data.category;
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) throw new Error(data.error || 'Failed to create category');
+    return data.category as EnrichedCategory;
   }
 
-  static async updateCategory(id: string, updates: Partial<DbCategory>) {
-    const res = await fetch(`${API_BASE}/categories/admin/${id}`, {
+  static async updateCategory(id: string, updates: Partial<DbCategory>): Promise<EnrichedCategory> {
+    const res = await fetch(`${API_BASE}/categories/admin/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: getAuthHeaders(),
       body: JSON.stringify(updates),
     });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Failed to update category');
-    return data.category;
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) throw new Error(data.error || 'Failed to update category');
+    return data.category as EnrichedCategory;
+  }
+
+  static async reorderCategories(orderedIds: string[]): Promise<EnrichedCategory[]> {
+    const res = await fetch(`${API_BASE}/categories/admin/reorder`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ orderedIds }),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) throw new Error(data.error || 'Failed to reorder categories');
+    return data.categories as EnrichedCategory[];
   }
 
   static async deleteCategory(id: string) {
@@ -434,6 +445,37 @@ export class AdminService {
     return data.settings;
   }
 
+  // ==================== HOMEPAGE SETTINGS ====================
+  static async getHomepageSettings() {
+    const res = await fetch(`${API_BASE}/settings/admin/homepage`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to load homepage settings');
+    }
+    return {
+      homepage: data.homepage as DbHomepageSettings,
+      resolved: data.resolved as ResolvedHomepageData,
+    };
+  }
+
+  static async updateHomepageSettings(updates: Partial<DbHomepageSettings>) {
+    const res = await fetch(`${API_BASE}/settings/admin/homepage`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(updates),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to update homepage settings');
+    }
+    return {
+      homepage: data.homepage as DbHomepageSettings,
+      resolved: data.resolved as ResolvedHomepageData,
+    };
+  }
+
   // ==================== AUDIT LOGS ====================
   static async getAuditLogs(limit: number = 100) {
     const res = await fetch(`${API_BASE}/audit-logs?limit=${limit}`, {
@@ -644,6 +686,130 @@ export class AdminService {
     a.click();
     window.URL.revokeObjectURL(url);
     document.body.removeChild(a);
+  }
+
+  // ==================== CUSTOMER REVIEWS ====================
+  static async getReviews(params?: { status?: string; productId?: string; search?: string }): Promise<{
+    reviews: DbReview[];
+    total: number;
+    pendingCount: number;
+    publishedCount: number;
+    hiddenCount: number;
+    reviewApprovalRequired: boolean;
+  }> {
+    const q = new URLSearchParams();
+    if (params?.status && params.status !== 'all') q.set('status', params.status);
+    if (params?.productId && params.productId !== 'all') q.set('productId', params.productId);
+    if (params?.search && params.search.trim()) q.set('search', params.search.trim());
+
+    const res = await fetch(`${API_BASE}/reviews/admin/all?${q.toString()}`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to load reviews');
+    }
+    return data;
+  }
+
+  static async getPendingReviewsCount(): Promise<{
+    pendingCount: number;
+    reviewApprovalRequired: boolean;
+  }> {
+    const res = await fetch(`${API_BASE}/reviews/admin/pending-count`, {
+      headers: getAuthHeaders(),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to load pending review count');
+    }
+    return {
+      pendingCount: typeof data.pendingCount === 'number' ? data.pendingCount : 0,
+      reviewApprovalRequired: data.reviewApprovalRequired !== false,
+    };
+  }
+
+  static async updateReviewStatus(
+    id: string,
+    status: ReviewStatus
+  ): Promise<{
+    review: DbReview;
+    averageRating: number;
+    reviewCount: number;
+  }> {
+    const res = await fetch(`${API_BASE}/reviews/admin/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ status }),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to update review status');
+    }
+    return data;
+  }
+
+  static async deleteReview(id: string): Promise<{
+    deleted: boolean;
+    productId?: string;
+    averageRating: number;
+    reviewCount: number;
+  }> {
+    const res = await fetch(`${API_BASE}/reviews/admin/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders(),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to delete review');
+    }
+    return data;
+  }
+
+  static async updateReviewApprovalSetting(reviewApprovalRequired: boolean): Promise<{
+    reviewApprovalRequired: boolean;
+    settings: DbStoreSettings;
+  }> {
+    const res = await fetch(`${API_BASE}/reviews/admin/approval-setting`, {
+      method: 'PATCH',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ reviewApprovalRequired }),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to update review approval setting');
+    }
+    return data;
+  }
+
+  static async createReviewAsAdmin(payload: {
+    productId: string;
+    rating: number;
+    name: string;
+    comment: string;
+    phoneOrOrderNumber?: string;
+    status?: ReviewStatus;
+    createdAt?: string;
+  }): Promise<{
+    success: boolean;
+    review: DbReview;
+    averageRating: number;
+    reviewCount: number;
+    productStats?: {
+      averageRating: number;
+      reviewCount: number;
+    };
+  }> {
+    const res = await fetch(`${API_BASE}/reviews/admin/create`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    const data = await parseJsonOrRedirect(res);
+    if (!res.ok || data.success === false) {
+      throw new Error(data.error || 'Failed to create review');
+    }
+    return data;
   }
 }
 

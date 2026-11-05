@@ -58,5 +58,11 @@ service cloud.firestore {
     match /auditLogs/{logId} {
       allow read, write: if false;
     }
+
+    // Reviews collection: strictly server-only via Express server (Firebase Admin SDK)
+    // so pending/hidden reviews and private phone/orderNumber are never readable directly
+    match /reviews/{reviewId} {
+      allow read, write: if false;
+    }
   }
 }

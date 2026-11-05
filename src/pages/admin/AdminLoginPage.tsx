@@ -107,7 +107,7 @@ export const AdminLoginPage: React.FC = () => {
           </Button>
         </form>
 
-        <div className="mt-6 pt-5 border-t border-[#E2E8F0] text-center">
+        <div className="mt-5 pt-4 border-t border-[#E2E8F0] text-center">
           <Link
             to="/"
             className="inline-flex items-center gap-1 text-xs font-bold text-[#64748B] hover:text-[#FF8A32]"

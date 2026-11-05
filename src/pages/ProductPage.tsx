@@ -13,6 +13,7 @@ import { PageContainer } from '../components/layout/PageContainer';
 import { ProductGallery } from '../components/product/ProductGallery';
 import { ProductInfo } from '../components/product/ProductInfo';
 import { ProductCard } from '../components/product/ProductCard';
+import { ProductReviewsSection } from '../components/product/ProductReviewsSection';
 import { EmptyState } from '../components/ui/EmptyState';
 import { Skeleton } from '../components/ui/Skeleton';
 import { ChevronRight } from 'lucide-react';
@@ -71,6 +72,21 @@ export const ProductPage: React.FC = () => {
     if (!product) return [];
     return getImagesForColor(product, selectedColor);
   }, [product, selectedColor]);
+
+  const handleReviewStatsUpdated = React.useCallback(
+    (averageRating: number, reviewCount: number) => {
+      setProduct((prev) => {
+        if (!prev) return prev;
+        if (prev.rating === averageRating && prev.reviewCount === reviewCount) return prev;
+        return {
+          ...prev,
+          rating: averageRating,
+          reviewCount,
+        };
+      });
+    },
+    []
+  );
 
   if (loading) {
     return (
@@ -149,6 +165,13 @@ export const ProductPage: React.FC = () => {
           />
         </div>
       </div>
+
+      {/* Customer Reviews Section */}
+      <ProductReviewsSection
+        productId={product.id}
+        productName={language === 'bn' && product.nameBn ? product.nameBn : product.name}
+        onStatsUpdated={handleReviewStatsUpdated}
+      />
 
       {/* Related Streetwear Products Section */}
       {relatedProducts.length > 0 && (

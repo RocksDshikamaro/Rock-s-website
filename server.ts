@@ -22,6 +22,7 @@ import { settingsRouter } from './src/server/routes/settingsRoutes';
 import { metricsRouter, auditRouter } from './src/server/routes/metricsRoutes';
 import { paymentRouter } from './src/server/routes/paymentRoutes';
 import { sheetImportRouter } from './src/server/routes/sheetImportRoutes';
+import { reviewRouter } from './src/server/routes/reviewRoutes';
 import { db } from './src/server/db/database';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -62,10 +63,12 @@ async function startServer() {
   app.use('/api/coupons', couponRouter);
   app.use('/api/media', mediaRouter);
   app.use('/api/settings', settingsRouter);
+  app.get('/api/homepage', (req, res) => res.json({ success: true, homepage: db.getResolvedHomepageData() }));
   app.use('/api/metrics', metricsRouter);
   app.use('/api/audit-logs', auditRouter);
   app.use('/api/payments', paymentRouter);
   app.use('/api/admin/sheets', sheetImportRouter);
+  app.use('/api/reviews', reviewRouter);
 
   // Health check endpoint
   app.get('/api/health', (req, res) => {

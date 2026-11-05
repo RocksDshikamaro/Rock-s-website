@@ -74,6 +74,8 @@ export interface DbProduct {
   newArrival: boolean;
   status: 'draft' | 'active' | 'archived';
   advanceAmount?: number;
+  rating?: number;
+  reviewCount?: number;
   fabric?: string;
   gsm?: number;
   fitType?: string;
@@ -95,8 +97,23 @@ export interface DbCategory {
   image: string;
   displayOrder: number;
   active: boolean;
+  showOnHomePage?: boolean;
+  showWhenEmpty?: boolean;
+  customBadgeText?: string;
+  customBadgeTextBn?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface EnrichedCategory extends DbCategory {
+  showOnHomePage: boolean;
+  showWhenEmpty: boolean;
+  activeProductCount: number;
+  firstProductImageUrl: string;
+  resolvedImageUrl: string;
+  badgeTextEn: string | null;
+  badgeTextBn: string | null;
+  visibleOnHomePage: boolean;
 }
 
 export interface OrderItemSnapshot {
@@ -198,6 +215,110 @@ export interface DbCoupon {
   updatedAt: string;
 }
 
+export type ReviewStatus = 'pending' | 'published' | 'hidden';
+
+export interface DbReview {
+  id: string;
+  productId: string;
+  productName?: string;
+  rating: number; // integer 1-5
+  name: string;
+  comment: string;
+  phoneOrOrderNumber?: string; // optional, never shown publicly
+  status: ReviewStatus;
+  createdAt: string;
+  updatedAt: string;
+  createdByAdmin?: boolean;
+  adminActorName?: string;
+}
+
+export interface HeroStatConfig {
+  id: string;
+  value: string;
+  valueBn?: string;
+  label: string;
+  labelBn?: string;
+  enabled: boolean;
+}
+
+export interface DbHomepageSettings {
+  // Featured hero card
+  featuredCardSource: 'product' | 'custom';
+  featuredProductId?: string;
+  featuredCustomImageUrl?: string;
+  featuredCustomTitleEn?: string;
+  featuredCustomTitleBn?: string;
+  featuredCustomPrice?: string;
+  featuredCustomLink?: string;
+  featuredLabelEn: string;
+  featuredLabelBn: string;
+
+  // 3 Hero stats
+  heroStats: HeroStatConfig[];
+
+  // Announcement bar
+  announcementEnabled: boolean;
+  announcementTextEn: string;
+  announcementTextBn: string;
+
+  // Hero headline, badge & buttons
+  heroBadgeEn?: string;
+  heroBadgeBn?: string;
+  heroHeadingLine1En?: string;
+  heroHeadingLine1Bn?: string;
+  heroHeadingHighlightEn?: string;
+  heroHeadingHighlightBn?: string;
+  heroSubtitleEn?: string;
+  heroSubtitleBn?: string;
+  heroPrimaryBtnTextEn?: string;
+  heroPrimaryBtnTextBn?: string;
+  heroPrimaryBtnLink?: string;
+  heroSecondaryBtnTextEn?: string;
+  heroSecondaryBtnTextBn?: string;
+  heroSecondaryBtnLink?: string;
+}
+
+export interface ResolvedFeaturedHeroCard {
+  source: 'product' | 'custom';
+  productId?: string;
+  productSlug?: string;
+  name: string;
+  nameBn?: string;
+  price?: number;
+  priceText: string;
+  imageUrl: string;
+  link: string;
+  labelEn: string;
+  labelBn: string;
+}
+
+export interface ResolvedHomepageData {
+  featuredCard: ResolvedFeaturedHeroCard;
+  heroStats: HeroStatConfig[];
+  announcement: {
+    enabled: boolean;
+    textEn: string;
+    textBn: string;
+  };
+  heroContent: {
+    badgeEn: string;
+    badgeBn: string;
+    headingLine1En: string;
+    headingLine1Bn: string;
+    headingHighlightEn: string;
+    headingHighlightBn: string;
+    subtitleEn: string;
+    subtitleBn: string;
+    primaryBtnTextEn: string;
+    primaryBtnTextBn: string;
+    primaryBtnLink: string;
+    secondaryBtnTextEn: string;
+    secondaryBtnTextBn: string;
+    secondaryBtnLink: string;
+  };
+  settings: DbHomepageSettings;
+}
+
 export interface DbStoreSettings {
   storeName: string;
   storeTagline: string;
@@ -218,6 +339,8 @@ export interface DbStoreSettings {
   sslcommerzEnabled: boolean;
   googleDriveEnabled: boolean;
   socialFacebook?: string;
+  reviewApprovalRequired?: boolean; // true by default = new reviews saved as 'pending'; false = 'published' immediately
+  homepage?: DbHomepageSettings;
   googleSheetsSyncEnabled?: boolean;
   googleSheetsSyncUrl?: string;
   googleSheetsSyncIntervalHours?: number;
@@ -233,7 +356,7 @@ export interface DbAuditLog {
   actorName: string;
   actorRole: AdminRole;
   action: string;
-  targetType: 'product' | 'category' | 'order' | 'inventory' | 'coupon' | 'settings' | 'auth' | 'media' | 'payment' | 'sheet_import';
+  targetType: 'product' | 'category' | 'order' | 'inventory' | 'coupon' | 'settings' | 'auth' | 'media' | 'payment' | 'sheet_import' | 'review';
   targetId: string;
   details: Record<string, any>;
   timestamp: string;

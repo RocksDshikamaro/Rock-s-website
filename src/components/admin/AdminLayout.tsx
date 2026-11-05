@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate, Outlet } from 'react-router-dom';
 import { useAdminAuth } from '../../context/AdminAuthContext';
 import {
@@ -25,6 +25,8 @@ import {
   ChevronRight,
   FileSpreadsheet,
   Download,
+  Star,
+  Home,
 } from 'lucide-react';
 import { AdminService } from '../../services/adminService';
 import { BrandLogo } from '../ui/BrandLogo';
@@ -34,22 +36,53 @@ export const AdminLayout: React.FC<{ children?: React.ReactNode }> = ({ children
   const location = useLocation();
   const navigate = useNavigate();
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [pendingReviewsCount, setPendingReviewsCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    AdminService.getPendingReviewsCount()
+      .then((res) => {
+        if (active) setPendingReviewsCount(res.pendingCount || 0);
+      })
+      .catch(() => {});
+
+    const handleReviewsUpdated = (e: Event) => {
+      const customEvent = e as CustomEvent<{ pendingCount?: number }>;
+      if (typeof customEvent.detail?.pendingCount === 'number') {
+        setPendingReviewsCount(customEvent.detail.pendingCount);
+      } else {
+        AdminService.getPendingReviewsCount()
+          .then((res) => {
+            if (active) setPendingReviewsCount(res.pendingCount || 0);
+          })
+          .catch(() => {});
+      }
+    };
+
+    window.addEventListener('rocks:reviews-updated', handleReviewsUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener('rocks:reviews-updated', handleReviewsUpdated);
+    };
+  }, [location.pathname]);
 
   const handleLogout = () => {
     logout();
     navigate('/admin/login');
   };
 
-  const navItems = [
+  const navItems: Array<{ label: string; path: string; icon: React.ReactNode; badge?: number }> = [
     { label: 'Overview', path: '/admin', icon: <LayoutDashboard className="w-4 h-4" /> },
     { label: 'Products', path: '/admin/products', icon: <Shirt className="w-4 h-4" /> },
     { label: 'Sheets Import', path: '/admin/sheets-import', icon: <FileSpreadsheet className="w-4 h-4" /> },
     { label: 'Categories', path: '/admin/categories', icon: <Layers className="w-4 h-4" /> },
     { label: 'Inventory', path: '/admin/inventory', icon: <Boxes className="w-4 h-4" /> },
     { label: 'Orders', path: '/admin/orders', icon: <ShoppingBag className="w-4 h-4" /> },
+    { label: 'Reviews', path: '/admin/reviews', icon: <Star className="w-4 h-4" />, badge: pendingReviewsCount },
     { label: 'Customers', path: '/admin/customers', icon: <Users className="w-4 h-4" /> },
     { label: 'Coupons', path: '/admin/coupons', icon: <Tag className="w-4 h-4" /> },
     { label: 'Media Library', path: '/admin/media', icon: <ImageIcon className="w-4 h-4" /> },
+    { label: 'Homepage', path: '/admin/homepage', icon: <Home className="w-4 h-4" /> },
     { label: 'Store Settings', path: '/admin/settings', icon: <Settings className="w-4 h-4" /> },
     { label: 'Audit Logs', path: '/admin/audit-logs', icon: <ShieldAlert className="w-4 h-4" /> },
   ];
@@ -127,16 +160,30 @@ export const AdminLayout: React.FC<{ children?: React.ReactNode }> = ({ children
                   key={item.path}
                   to={item.path}
                   onClick={() => setIsMobileSidebarOpen(false)}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-[12px] text-xs font-bold transition-all ${
+                  className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-[12px] text-xs font-bold transition-all ${
                     isActive
                       ? 'bg-[#FF8A32] text-white shadow-xs'
                       : 'text-[#94A3B8] hover:bg-white/5 hover:text-white'
                   }`}
                 >
-                  <span className={isActive ? 'text-white' : 'text-[#38BDF8]'}>
-                    {item.icon}
-                  </span>
-                  <span>{item.label}</span>
+                  <div className="flex items-center gap-3">
+                    <span className={isActive ? 'text-white' : 'text-[#38BDF8]'}>
+                      {item.icon}
+                    </span>
+                    <span>{item.label}</span>
+                  </div>
+                  {typeof item.badge === 'number' && item.badge > 0 && (
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black leading-none ${
+                        isActive
+                          ? 'bg-white text-[#FF8A32]'
+                          : 'bg-[#FF8A32] text-white'
+                      }`}
+                      title={`${item.badge} pending review${item.badge > 1 ? 's' : ''}`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
                 </Link>
               );
             })}

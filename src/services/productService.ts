@@ -24,8 +24,8 @@ export const SAMPLE_CATEGORIES: Category[] = [
     nameBn: 'ড্রপ শোল্ডার টি-শার্ট',
     description: 'Relaxed drop-shoulder silhouette in heavyweight combed cotton.',
     descriptionBn: 'প্রিমিয়াম হেভিওয়েট কটনে তৈরি আধুনিক ড্রপ শোল্ডার টি-শার্ট।',
-    imageUrl: 'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800&auto=format&fit=crop&q=80',
-    itemCount: 8,
+    imageUrl: '',
+    itemCount: 0,
   },
   {
     id: 'cat-hoodies',
@@ -34,8 +34,8 @@ export const SAMPLE_CATEGORIES: Category[] = [
     nameBn: 'হুডি ও সোয়েটশার্ট',
     description: '380+ GSM ultra-soft French Terry winter streetwear hoodies.',
     descriptionBn: '৩৮০+ জিএসএম প্রিমিয়াম ফ্রেঞ্চ টেরি উইন্টার আর্ট হুডি।',
-    imageUrl: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?w=800&auto=format&fit=crop&q=80',
-    itemCount: 6,
+    imageUrl: '',
+    itemCount: 0,
   },
   {
     id: 'cat-baggy-pants',
@@ -44,8 +44,8 @@ export const SAMPLE_CATEGORIES: Category[] = [
     nameBn: 'ব্যাগি ও কার্গো প্যান্ট',
     description: 'Wide-leg utility cargo pants and relaxed streetwear denims.',
     descriptionBn: 'আর্বান স্ট্রিট স্টাইলের ওয়াইড-লেগ কার্গো এবং ব্যাগি ট্রাউজার্স।',
-    imageUrl: 'https://images.unsplash.com/photo-1517445312882-bc9910d016b7?w=800&auto=format&fit=crop&q=80',
-    itemCount: 6,
+    imageUrl: '',
+    itemCount: 0,
   },
   {
     id: 'cat-anime-streetwear',
@@ -54,8 +54,8 @@ export const SAMPLE_CATEGORIES: Category[] = [
     nameBn: 'অ্যানিমে গ্রাফিক ড্রপস',
     description: 'Original anime-inspired aesthetics with high-density screenprints.',
     descriptionBn: 'অরিজিনাল জাপানিজ অ্যানিমে ও সাইবার স্ট্রিট গ্রাফিক্স।',
-    imageUrl: 'https://images.unsplash.com/photo-1618354691373-d851c5c3a990?w=800&auto=format&fit=crop&q=80',
-    itemCount: 5,
+    imageUrl: '',
+    itemCount: 0,
   },
   {
     id: 'cat-plus-oversized',
@@ -64,8 +64,8 @@ export const SAMPLE_CATEGORIES: Category[] = [
     nameBn: 'ওভারসাইজড প্লাস ফিট (২X - ১০X)',
     description: 'Exclusive 2X to 10X streetwear drops with reinforced seams, ultra-heavyweight combed cotton, and relaxed boxy silhouettes.',
     descriptionBn: '২X থেকে ১০X পর্যন্ত বিশেষ ওভারসাইজড স্ট্রিটওয়্যার। হেভিওয়েট ড্রপ কটন ও বক্সি কমফোর্ট ফিট।',
-    imageUrl: 'https://images.unsplash.com/photo-1503342217505-b0a15ec3261c?w=800&auto=format&fit=crop&q=80',
-    itemCount: 4,
+    imageUrl: '',
+    itemCount: 0,
   },
 ];
 
@@ -155,8 +155,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
       'Tumble dry low or hang dry in shade',
       'Do not bleach',
     ],
-    rating: 4.9,
-    reviewCount: 38,
   },
   {
     id: 'prod-02',
@@ -216,8 +214,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
       'Wash with similar dark shades',
       'Do not wring or tumble dry excessively',
     ],
-    rating: 5.0,
-    reviewCount: 42,
   },
   {
     id: 'prod-03',
@@ -275,8 +271,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
       'Wash dark colors separately',
       'Hang dry away from direct scorching sunlight',
     ],
-    rating: 4.8,
-    reviewCount: 29,
   },
   {
     id: 'prod-04',
@@ -330,8 +324,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isSale: true,
     tags: ['anime', 'graphic', 'oversized', 'streetwear', 'tokyo'],
     careInstructions: ['Hand wash cold or gentle machine cycle', 'Do not dry clean', 'Iron on reverse side'],
-    rating: 4.9,
-    reviewCount: 19,
   },
   {
     id: 'prod-05',
@@ -372,8 +364,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isBestSeller: true,
     isSale: false,
     tags: ['acid-wash', 'oversized', 'heavyweight', 'mineral-dye'],
-    rating: 4.7,
-    reviewCount: 15,
   },
   {
     id: 'prod-06',
@@ -413,8 +403,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isBestSeller: true,
     isSale: true,
     tags: ['denim', 'wide-leg', 'skater', 'baggy'],
-    rating: 4.8,
-    reviewCount: 31,
   },
   {
     id: 'prod-07',
@@ -456,8 +444,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isSale: true,
     isLimitedEdition: true,
     tags: ['zip-up', 'hoodie', 'limited', 'sky-blue'],
-    rating: 5.0,
-    reviewCount: 14,
   },
   {
     id: 'prod-08',
@@ -498,8 +484,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isBestSeller: true,
     isSale: false,
     tags: ['drop-shoulder', 'dhaka', 'bilingual', 'typography'],
-    rating: 4.9,
-    reviewCount: 52,
   },
   {
     id: 'prod-plus-01',
@@ -546,8 +530,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isBestSeller: true,
     isSale: false,
     tags: ['plus-size', 'oversized', '2x-10x', 'big-fits', 'heavyweight', 'streetwear'],
-    rating: 4.9,
-    reviewCount: 38,
   },
   {
     id: 'prod-plus-02',
@@ -594,8 +576,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isBestSeller: true,
     isSale: false,
     tags: ['hoodie', 'plus-size', '2x-10x', 'winter', 'heavyweight'],
-    rating: 5.0,
-    reviewCount: 29,
   },
   {
     id: 'prod-plus-03',
@@ -641,8 +621,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isBestSeller: true,
     isSale: false,
     tags: ['cargo', 'plus-size', '2x-10x', 'baggy', 'utility'],
-    rating: 4.8,
-    reviewCount: 44,
   },
   {
     id: 'prod-plus-04',
@@ -689,8 +667,6 @@ export const SAMPLE_PRODUCTS: Product[] = [
     isBestSeller: false,
     isSale: true,
     tags: ['anime', 'plus-size', '2x-10x', 'oversized', 'cyberpunk'],
-    rating: 4.9,
-    reviewCount: 22,
   },
 ];
 
@@ -1060,8 +1036,17 @@ export function formatProduct(p: any, idx: number = 0): Product {
     variants,
     images,
     colorImages,
-    rating: safeP.rating || 4.9,
-    reviewCount: safeP.reviewCount || 18,
+    rating:
+      typeof safeP.reviewCount === 'number' &&
+      safeP.reviewCount > 0 &&
+      typeof safeP.rating === 'number' &&
+      safeP.rating > 0
+        ? Number(safeP.rating.toFixed(1))
+        : 0,
+    reviewCount:
+      typeof safeP.reviewCount === 'number' && safeP.reviewCount > 0
+        ? Math.floor(safeP.reviewCount)
+        : 0,
     tags: Array.isArray(safeP.tags) ? safeP.tags : ['streetwear'],
   };
 }
@@ -1261,28 +1246,50 @@ export class ProductService {
     return SAMPLE_PRODUCTS.find((p) => p.slug === cleanSlug || p.id === cleanSlug) || null;
   }
 
-  static async getCategories(): Promise<Category[]> {
+  static async getCategories(options?: { homeOnly?: boolean }): Promise<Category[]> {
     try {
-      const res = await fetch('/api/categories');
+      const url = options?.homeOnly ? '/api/categories?home=true' : '/api/categories';
+      const res = await fetch(url);
       if (res.ok) {
         const data = await res.json();
-        if (data && Array.isArray(data.categories) && data.categories.length > 0) {
-          return data.categories.map((c: any) => ({
-            id: c.id,
-            slug: c.slug,
-            name: c.name,
-            nameBn: c.nameBn || c.name,
-            description: c.description || '',
-            descriptionBn: c.descriptionBn || '',
-            imageUrl: c.imageUrl || 'https://images.unsplash.com/photo-1576566588028-4147f3842f27?w=800&auto=format&fit=crop&q=80',
-            itemCount: c.itemCount || 0,
-          }));
-        }
+        const rawList = options?.homeOnly
+          ? Array.isArray(data?.categories)
+            ? data.categories
+            : []
+          : Array.isArray(data?.categories)
+          ? data.categories
+          : [];
+        return rawList.map((c: any) => ({
+          id: c.id,
+          slug: c.slug,
+          name: c.name,
+          nameBn: c.nameBn || c.name,
+          description: c.description || '',
+          descriptionBn: c.descriptionBn || c.description || '',
+          imageUrl: c.resolvedImageUrl ?? c.image ?? '',
+          resolvedImageUrl: c.resolvedImageUrl ?? c.image ?? '',
+          firstProductImageUrl: c.firstProductImageUrl ?? '',
+          itemCount: typeof c.activeProductCount === 'number' ? c.activeProductCount : 0,
+          activeProductCount: typeof c.activeProductCount === 'number' ? c.activeProductCount : 0,
+          badgeTextEn: c.badgeTextEn !== undefined ? c.badgeTextEn : null,
+          badgeTextBn: c.badgeTextBn !== undefined ? c.badgeTextBn : null,
+          customBadgeText: c.customBadgeText || '',
+          customBadgeTextBn: c.customBadgeTextBn || '',
+          showOnHomePage: c.showOnHomePage !== false,
+          showWhenEmpty: c.showWhenEmpty === true,
+          visibleOnHomePage: Boolean(c.visibleOnHomePage),
+          displayOrder: typeof c.displayOrder === 'number' ? c.displayOrder : 99,
+          active: c.active !== false,
+        }));
       }
     } catch {
       // Fallback
     }
-    return SAMPLE_CATEGORIES;
+    return options?.homeOnly ? [] : SAMPLE_CATEGORIES;
+  }
+
+  static async getHomeCategories(): Promise<Category[]> {
+    return this.getCategories({ homeOnly: true });
   }
 
   static async getCategoryBySlug(slug: string): Promise<Category | null> {
@@ -1301,5 +1308,59 @@ export class ProductService {
 
   static getSizeGuideForCategory(categorySlug: string): SizeGuideSpec {
     return SAMPLE_SIZE_GUIDES[categorySlug] || SAMPLE_SIZE_GUIDES['drop-shoulder'];
+  }
+
+  static async getPublishedReviews(productId: string): Promise<{
+    productId: string;
+    averageRating: number;
+    reviewCount: number;
+    reviews: {
+      id: string;
+      productId: string;
+      rating: number;
+      name: string;
+      comment: string;
+      createdAt: string;
+    }[];
+  }> {
+    const res = await fetch(`/api/reviews/product/${encodeURIComponent(productId)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Failed to load reviews');
+    }
+    return {
+      productId: data.productId || productId,
+      averageRating:
+        typeof data.averageRating === 'number' && data.reviewCount > 0 ? data.averageRating : 0,
+      reviewCount: typeof data.reviewCount === 'number' ? data.reviewCount : 0,
+      reviews: Array.isArray(data.reviews) ? data.reviews : [],
+    };
+  }
+
+  static async submitReview(payload: {
+    productId: string;
+    rating: number;
+    name: string;
+    comment: string;
+    phoneOrOrderNumber?: string;
+  }): Promise<{
+    success: boolean;
+    status: 'pending' | 'published' | 'hidden';
+    pendingApproval: boolean;
+    message: string;
+    messageBn: string;
+    averageRating: number;
+    reviewCount: number;
+  }> {
+    const res = await fetch('/api/reviews', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to submit review');
+    }
+    return data;
   }
 }

@@ -89,13 +89,25 @@ export interface Product {
 
 export interface Category {
   id: string;
-  slug: ProductCategorySlug;
+  slug: ProductCategorySlug | string;
   name: string;
   nameBn: string;
   description: string;
   descriptionBn: string;
   imageUrl: string;
+  resolvedImageUrl?: string;
+  firstProductImageUrl?: string;
   itemCount: number;
+  activeProductCount?: number;
+  badgeTextEn?: string | null;
+  badgeTextBn?: string | null;
+  customBadgeText?: string;
+  customBadgeTextBn?: string;
+  showOnHomePage?: boolean;
+  showWhenEmpty?: boolean;
+  visibleOnHomePage?: boolean;
+  displayOrder?: number;
+  active?: boolean;
 }
 
 export interface Collection {
@@ -171,13 +183,11 @@ export interface OrderSummary {
 
 export interface ProductReview {
   id: string;
-  userName: string;
-  city: string;
+  productId: string;
+  name: string;
   rating: number;
-  date: string;
   comment: string;
-  verifiedPurchase: boolean;
-  fitFeedback?: 'True to size' | 'Runs oversized' | 'Runs small';
+  createdAt: string;
 }
 
 export interface SizeGuideSpec {

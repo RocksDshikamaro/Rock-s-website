@@ -23,6 +23,8 @@
         "featured": { "type": "boolean" },
         "bestseller": { "type": "boolean" },
         "newArrival": { "type": "boolean" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
@@ -38,9 +40,14 @@
         "nameBn": { "type": "string" },
         "slug": { "type": "string" },
         "description": { "type": "string" },
+        "descriptionBn": { "type": "string" },
         "image": { "type": "string" },
         "displayOrder": { "type": "number" },
         "active": { "type": "boolean" },
+        "showOnHomePage": { "type": "boolean" },
+        "showWhenEmpty": { "type": "boolean" },
+        "customBadgeText": { "type": "string" },
+        "customBadgeTextBn": { "type": "string" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
@@ -110,9 +117,28 @@
         "supportEmail": { "type": "string" },
         "deliveryChargeInsideDhaka": { "type": "number" },
         "deliveryChargeOutsideDhaka": { "type": "number" },
+        "reviewApprovalRequired": { "type": "boolean" },
         "updatedAt": { "type": "string" }
       },
       "required": ["storeName", "hotline"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer product review moderated via Express server",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "productId": { "type": "string" },
+        "productName": { "type": "string" },
+        "rating": { "type": "number" },
+        "name": { "type": "string" },
+        "comment": { "type": "string" },
+        "phoneOrOrderNumber": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "published", "hidden"] },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "productId", "rating", "name", "comment", "status", "createdAt"]
     },
     "Customer": {
       "title": "Customer",
@@ -176,6 +202,10 @@
     "/orders/{orderId}": {
       "schema": "Order",
       "description": "Server-only customer orders collection"
+    },
+    "/reviews/{reviewId}": {
+      "schema": "Review",
+      "description": "Server-moderated customer product reviews collection"
     },
     "/adminUsers/{adminId}": {
       "schema": "AdminUser",

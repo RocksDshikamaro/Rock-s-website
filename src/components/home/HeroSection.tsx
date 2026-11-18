@@ -173,6 +173,16 @@ export const HeroSection: React.FC = () => {
               {subtitleText}
             </p>
 
+            {/* Animated "Shop Now" Button Section */}
+            <div className="w-full flex justify-center items-center bg-transparent overflow-hidden">
+              <iframe
+                src="/rock-button.html"
+                title="Shop Now"
+                scrolling="no"
+                className="w-full h-[300px] sm:h-[400px] border-0 block bg-transparent overflow-hidden"
+              />
+            </div>
+
             {/* Primary & Secondary CTAs */}
             <div className="flex flex-wrap items-center gap-3.5 pt-2">
               <Link to={heroData.heroContent.primaryBtnLink || '/shop'}>

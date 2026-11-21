@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useRef } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import { Button } from '../ui/Button';
-import { ArrowRight, Flame, ImageIcon } from 'lucide-react';
+import { Flame, ImageIcon } from 'lucide-react';
 import { ResolvedHomepageData } from '../../server/db/types';
 import { formatPrice } from '../../utils/formatters';
 
@@ -84,8 +84,10 @@ const DEFAULT_HERO_DATA: ResolvedHomepageData = {
 
 export const HeroSection: React.FC = () => {
   const { language } = useStore();
+  const navigate = useNavigate();
   const [heroData, setHeroData] = useState<ResolvedHomepageData>(DEFAULT_HERO_DATA);
   const [imageError, setImageError] = useState<boolean>(false);
+  const primaryBtnLinkRef = useRef<string>(DEFAULT_HERO_DATA.heroContent.primaryBtnLink || '/shop');
 
   useEffect(() => {
     let isMounted = true;
@@ -107,6 +109,28 @@ export const HeroSection: React.FC = () => {
       isMounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    primaryBtnLinkRef.current = heroData.heroContent.primaryBtnLink || '/shop';
+  }, [heroData.heroContent.primaryBtnLink]);
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin && event.origin !== window.location.origin) return;
+      if (
+        event.data &&
+        typeof event.data === 'object' &&
+        event.data.type === 'venom-click' &&
+        event.data.action === 'shop'
+      ) {
+        navigate(primaryBtnLinkRef.current || '/shop');
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+    };
+  }, [navigate]);
 
   const isBn = language === 'bn';
   const card = heroData.featuredCard;
@@ -175,18 +199,19 @@ export const HeroSection: React.FC = () => {
 
             {/* Primary & Secondary CTAs */}
             <div className="flex flex-wrap items-center gap-3.5 pt-2">
-              <Link to={heroData.heroContent.primaryBtnLink || '/shop'}>
-                <Button
-                  variant="primary"
-                  size="lg"
-                  className="font-extrabold shadow-md hover:shadow-xl transition-all"
-                  rightIcon={<ArrowRight className="w-5 h-5" />}
-                >
-                  {primaryBtnText}
-                </Button>
-              </Link>
+              <div className="w-full max-w-[340px] -my-6 sm:-my-7">
+                <iframe
+                  src="/rock-button.html?label=Shop%20Collection&action=shop"
+                  title={primaryBtnText || 'Shop Collection'}
+                  scrolling="no"
+                  className="w-full h-[180px] sm:h-[200px] border-0 block mix-blend-multiply overflow-hidden"
+                />
+              </div>
 
-              <Link to={heroData.heroContent.secondaryBtnLink || '/category/drop-shoulder'}>
+              <Link
+                to={heroData.heroContent.secondaryBtnLink || '/category/drop-shoulder'}
+                className="relative z-10"
+              >
                 <Button
                   variant="outline"
                   size="lg"

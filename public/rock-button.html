@@ -7,7 +7,7 @@
   <title>Shop Now</title>
   <style>
     :root {
-      --paper: oklch(0.972 0.002 255);
+      --paper: #ffffff;
       --ink: oklch(0.2 0.012 270);
       --muted: oklch(0.56 0.01 265);
       --line: oklch(0.88 0.004 260);
@@ -260,7 +260,9 @@ body.no-gl .venom {
           document.fonts.add(face);
         } catch (err) { console.warn('Geist failed to load, falling back to the system font', err); }
       })();
-      const LABEL_TEXT = 'Shop Now';
+      const urlParams = new URLSearchParams(location.search);
+      const LABEL_TEXT = urlParams.get('label') || 'Shop Now';
+      const ACTION_NAME = urlParams.get('action') || '';
       const LABEL_NUDGE = 1;  // px the label sits below centre
       const LABEL_PX = 120;   // glyph size drawn into the label canvas
       const LABEL_CSS = 19;   // on-screen label size, CSS px
@@ -925,10 +927,8 @@ float buttonShadow(vec2 p) {
 vec3 floorShade(vec2 p) {
   float sh = 1.0, ao = 1.0;
   if (isNear(p)) { sh = softShadow(p, 0.0); ao = mix(occlusion(p, 0.0), 1.0, 0.55 * uLift); } // lifted: no contact crease
-  vec2 v = p / (uRes / uDpr);
-  float falloff = 1.0 - 0.08 * length(v - vec2(0.32, 0.22));
   vec3 alb = vec3(0.86, 0.865, 0.875);
-  vec3 lit = alb * (vec3(1.0, 0.985, 0.96) * 1.3 * KEY.z * sh + vec3(0.92, 0.95, 1.0) * 1.2 * ao) * falloff;
+  vec3 lit = alb * (vec3(1.0, 0.985, 0.96) * 1.3 * KEY.z * sh + vec3(0.92, 0.95, 1.0) * 1.2 * ao);
   return lit * (1.0 - buttonShadow(p) * vec3(0.96, 0.94, 0.9)); // shadows stay a touch cool, like skylight fill
 }
 
@@ -940,20 +940,28 @@ void main() {
   vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y) / uDpr;
   vec4 g = gAt(c);
   vec3 col;
+  float edgeCov = 0.0;
   if (g.w < 0.5) {
     col = floorShade(p);
     // analytic edge coverage from the closest approach of the ray (also keeps hair-thin strands visible)
-    float cov = clamp(0.5 - g.x * uDpr, 0.0, 1.0);
-    if (cov > 0.0) {
+    edgeCov = clamp(0.5 - g.x * uDpr, 0.0, 1.0);
+    if (edgeCov > 0.0) {
       vec4 n0 = gAt(c + ivec2(1, 0)), n1 = gAt(c - ivec2(1, 0)), n2 = gAt(c + ivec2(0, 1)), n3 = gAt(c - ivec2(0, 1));
       vec4 gn = n0.w > 0.5 ? n0 : n1.w > 0.5 ? n1 : n2.w > 0.5 ? n2 : n3.w > 0.5 ? n3 : vec4(0.0);
-      col = mix(col, gn.w > 0.5 ? shadeAny(p, gn) : vec3(0.012), cov);
+      col = mix(col, gn.w > 0.5 ? shadeAny(p, gn) : vec3(0.012), edgeCov);
     }
   } else {
     col = shadeAny(p, g);
   }
   col = pow(aces(col * 0.95), vec3(1.0 / 2.2));
-  col += (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
+  if (g.w < 0.5) {
+    vec3 floorMax = vec3(0.86, 0.865, 0.875) * (vec3(1.0, 0.985, 0.96) * 1.3 * KEY.z + vec3(0.92, 0.95, 1.0) * 1.2);
+    vec3 floorWhite = pow(aces(floorMax * 0.95), vec3(1.0 / 2.2));
+    col = mix(clamp(col / floorWhite, 0.0, 1.0), col, edgeCov);
+  }
+  if (col.r < 0.999 || col.g < 0.999 || col.b < 0.999) {
+    col += (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) / 255.0;
+  }
   outC = vec4(col, 1.0);
 }`;
 
@@ -1155,9 +1163,16 @@ void main() {
         lctx.fillStyle = 'white';
         lctx.textAlign = 'center';
         lctx.textBaseline = 'alphabetic';
+        const maxDrawW = LABEL_W * 0.92;
         const m = lctx.measureText(text);
-        lctx.fillText(text, LABEL_W / 2, LABEL_H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
-        labelInkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+        const rawW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight;
+        const drawScale = rawW > maxDrawW ? maxDrawW / rawW : 1;
+        lctx.save();
+        lctx.translate(LABEL_W / 2, LABEL_H / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+        lctx.scale(drawScale, drawScale);
+        lctx.fillText(text, 0, 0);
+        lctx.restore();
+        labelInkW = Math.min(rawW, maxDrawW);
         uploadLabel();
         labelAmt = 0; labelTarget = 1;
         hitEl.setAttribute('aria-label', text); hitEl.textContent = text;
@@ -1893,7 +1908,8 @@ void main() {
         // the pill hugs the word: its caps begin just past the first and last letters
         const sc = LABEL_CSS / LABEL_PX;
         btn.hh = 30;                                    // 60px tall: more room above and below the word
-        btn.hw = ((labelInkW || 520) * sc) / 2 + 30;    // tighter sides: 30px past the first and last letters
+        const idealHw = ((labelInkW || 520) * sc) / 2 + 30;
+        btn.hw = Math.min(Math.max(90, viewW() * 0.45), idealHw);
         btn.lbw = (LABEL_W * sc) / 2;
         btn.lbh = (LABEL_H * sc) / 2;
         Object.assign(hitEl.style, {
@@ -1976,9 +1992,14 @@ void main() {
       addEventListener('pointerup', (e) => { if (btn.pressTarget) press(false, e.clientX / VIEW_SCALE, e.clientY / VIEW_SCALE); });
       hitEl.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) press(true); });
       hitEl.addEventListener('keyup', (e) => { if (e.key === 'Enter' || e.key === ' ') press(false, btn.cx, btn.cy); });
-      // ROCK'S: Shop Now click goes to the products page
-      const SHOP_URL = '/products'; // <-- change this to your products page link
-      hitEl.addEventListener('venom:activate', () => { try { window.top.location.href = SHOP_URL; } catch (e) { window.location.href = SHOP_URL; } });
+      // ROCK'S: post click message to parent window when embedded in an iframe; fallback to /shop standalone
+      hitEl.addEventListener('venom:activate', () => {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'venom-click', action: ACTION_NAME }, '*');
+        } else {
+          window.location.href = '/shop';
+        }
+      });
       hitEl.addEventListener('click', () => { hitEl.dispatchEvent(new CustomEvent('venom:activate', { bubbles: true })); });
 
       // SVG label: drag-drop a file or paste SVG markup (e.g. "Copy as SVG" from Figma)

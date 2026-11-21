@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useStore } from '../../context/StoreContext';
 import { Product } from '../../types';
@@ -15,7 +15,6 @@ import { Badge } from '../ui/Badge';
 import {
   Heart,
   ShoppingBag,
-  Zap,
   Ruler,
   Truck,
   ShieldCheck,
@@ -162,6 +161,7 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({
   };
 
   const handleBuyNow = () => {
+    if (isOutOfStock) return;
     // Direct order: silent=true (no "added to cart" toast), openCart=false
     const success = addToCart(
       product,
@@ -176,6 +176,27 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({
       navigate('/checkout');
     }
   };
+
+  const handleBuyNowRef = useRef(handleBuyNow);
+  handleBuyNowRef.current = handleBuyNow;
+
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin && event.origin !== window.location.origin) return;
+      if (
+        event.data &&
+        typeof event.data === 'object' &&
+        event.data.type === 'venom-click' &&
+        event.data.action === 'order'
+      ) {
+        handleBuyNowRef.current();
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => {
+      window.removeEventListener('message', handleMessage);
+    };
+  }, []);
 
   const displayName = language === 'bn' && product.nameBn ? product.nameBn : product.name;
   const displayDesc = language === 'bn' && product.descriptionBn ? product.descriptionBn : product.description;
@@ -445,22 +466,24 @@ export const ProductInfo: React.FC<ProductInfoProps> = ({
         </div>
       </div>
 
-      {/* Actions: Highlighted Order Now on Top, Unhighlighted Add to Cart Below */}
+      {/* Actions: Animated Order Now on Top, Unhighlighted Add to Cart Below */}
       <div className="space-y-3 pt-2">
-        {/* Top: Highlighted Order Now Button */}
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full text-base sm:text-lg font-black tracking-wide shadow-lg shadow-[#FF8A32]/30 py-4 h-14 bg-gradient-to-r from-[#FF8A32] to-[#FF7014] hover:from-[#F47720] hover:to-[#E96512] transition-all transform active:scale-[0.99]"
-          disabled={isOutOfStock}
-          onClick={handleBuyNow}
-          leftIcon={<Zap className="w-5 h-5 fill-white text-white shrink-0 animate-pulse" />}
+        {/* Top: Liquid Black Order Now Button */}
+        <div
+          className={`w-full flex justify-center -my-6 sm:-my-7 ${
+            isOutOfStock ? 'opacity-50 pointer-events-none' : ''
+          }`}
         >
-          {language === 'bn' ? 'এখনই অর্ডার করুন' : 'Order Now'}
-        </Button>
+          <iframe
+            src="/rock-button.html?label=Order%20Now&action=order"
+            title={language === 'bn' ? 'এখনই অর্ডার করুন' : 'Order Now'}
+            scrolling="no"
+            className="w-full h-[180px] sm:h-[200px] border-0 block mix-blend-multiply overflow-hidden"
+          />
+        </div>
 
         {/* Bottom: Quantity Selector + Unhighlighted Add to Cart + Wishlist */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 relative z-10">
           <div className="shrink-0">
             <span className="block text-xs font-bold text-[#94A3B8] uppercase tracking-wider mb-1">
               {language === 'bn' ? 'পরিমাণ' : 'Quantity'}
